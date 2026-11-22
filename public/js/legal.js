@@ -11,7 +11,7 @@ const SELLER = {
   regon: '542299723',
   address: 'ul. Żurawia 47/49 lok. 4, 00-680 Warszawa',
   email: 'ghgfh2678@gmail.com',
-  phone: '+48 576 230 707',
+  phone: '+48 690 769 815',
   domain: 'shulfish.pl',
   updated: '09.11.2026',
 };
