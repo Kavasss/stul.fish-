@@ -663,7 +663,11 @@ function rateLimit(kind, key, max, windowMs, message) {
   if (now - rec.t > windowMs) { rec.n = 0; rec.t = now; }
   rec.n++;
   rateBuckets.set(id, rec);
-  if (rec.n > max) throw new HttpError(429, message);
+  if (rec.n > max) {
+    // Пишем один раз на окно, а не на каждый отклонённый запрос
+    if (rec.n === max + 1) securityEvent(null, 'rate_limit', { kind, key: String(key).slice(0, 120) });
+    throw new HttpError(429, message);
+  }
 }
 setInterval(() => {
   const now = Date.now();
@@ -672,6 +676,15 @@ setInterval(() => {
 // Берём ПОСЛЕДНИЙ адрес из X-Forwarded-For — его дописал наш прокси (Caddy).
 // Первые адреса присылает сам клиент, и подделать их может кто угодно.
 const clientIp = (req) => (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean).pop()) || req.socket.remoteAddress || '';
+/*
+ * Журнал подозрительной активности. Каждое событие — строка JSON в системный журнал
+ * (journalctl -u shulfish | grep SECURITY). Попытки подобрать пароль к сотрудникам
+ * и превышение лимита входа дополнительно видны админу в разделе «Журнал».
+ */
+function securityEvent(req, event, details = {}) {
+  const line = { event, ...(req ? { ip: clientIp(req), path: String(req.url || '').slice(0, 200), ua: String(req.headers['user-agent'] || '').slice(0, 160) } : {}), ...details };
+  console.warn(`SECURITY ${JSON.stringify(line)}`);
+}
 // Одинаковое время ответа для существующего и несуществующего e-mail
 const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
@@ -867,7 +880,10 @@ route('POST', '/api/auth/register', ({ body, req, res }) => {
 route('POST', '/api/auth/login', ({ body, res, req }) => {
   const email = str(body.email, 120).toLowerCase();
   const tooMany = 'Слишком много попыток входа. Попробуйте через 15 минут.';
-  rateLimit('login-ip', clientIp(req), 20, 15 * 60e3, tooMany);
+  try { rateLimit('login-ip', clientIp(req), 20, 15 * 60e3, tooMany); } catch (e) {
+    if ((rateBuckets.get(`login-ip:${clientIp(req)}`) || {}).n === 21) audit(null, 'Подозрение на подбор пароля', `IP ${clientIp(req)}: больше 20 попыток входа за 15 минут, вход с этого адреса временно закрыт`);
+    throw e;
+  }
   // Защита конкретного аккаунта от перебора с разных IP: считаем только неудачные попытки
   const failKey = `login-fail:${email}`;
   const fails = rateBuckets.get(failKey);
@@ -878,10 +894,21 @@ route('POST', '/api/auth/login', ({ body, res, req }) => {
   const ok = verifyPassword(password, u ? u.password_hash : DUMMY_HASH);
   if (!u || !ok) {
     try { rateLimit('login-fail', email, Infinity, 15 * 60e3, tooMany); } catch {}
+    const n = rateBuckets.get(failKey).n;
+    securityEvent(req, 'login_failed', { email, known: !!u, fails: n });
+    // Попытки войти под сотрудником — в журнал админки (покупателей не пишем, чтобы не засорять)
+    if (u && u.role !== 'customer') {
+      if (n === 10) audit(null, 'Вход сотрудника заблокирован на 15 минут', `${email}: 10 неверных паролей подряд, IP ${clientIp(req)}`);
+      else if (n <= 3) audit(null, 'Неверный пароль сотрудника', `${email}, IP ${clientIp(req)}`);
+    }
     throw new HttpError(401, 'Неверный e-mail или пароль');
   }
   rateBuckets.delete(failKey);
-  if (!u.active) throw new HttpError(403, 'Учётная запись заблокирована');
+  if (!u.active) {
+    securityEvent(req, 'login_blocked_account', { email });
+    if (u.role !== 'customer') audit(null, 'Попытка входа в заблокированную учётную запись', `${email}, IP ${clientIp(req)}`);
+    throw new HttpError(403, 'Учётная запись заблокирована');
+  }
   createSession(req, res, u.id);
   if (u.role !== 'customer') audit(u, 'Вход в систему');
   return { user: publicUser(u) };
@@ -1760,7 +1787,10 @@ function checkOrigin(req) {
   let host;
   try { host = new URL(origin).host; } catch { throw new HttpError(403, 'Запрос с чужого сайта отклонён'); }
   const allowed = [req.headers.host, ...String(process.env.ALLOWED_HOSTS || '').split(',').map((s) => s.trim()).filter(Boolean)];
-  if (!allowed.includes(host)) throw new HttpError(403, 'Запрос с чужого сайта отклонён');
+  if (!allowed.includes(host)) {
+    securityEvent(req, 'csrf_rejected', { origin: String(origin).slice(0, 200) });
+    throw new HttpError(403, 'Запрос с чужого сайта отклонён');
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1794,6 +1824,11 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) console.error(e);
+    // Вошедший пользователь стучится туда, куда ему нельзя
+    if (status === 403 && e.message === 'Недостаточно прав') {
+      const u = getUser(req);
+      securityEvent(req, 'forbidden', { method: req.method, user: u ? `${u.email} (${u.role})` : null });
+    }
     if (!res.headersSent) send(res, status, { error: status === 500 ? 'Внутренняя ошибка сервера' : e.message });
   }
 });

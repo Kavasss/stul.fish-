@@ -130,3 +130,24 @@ test('ключи прототипа («constructor», «__proto__») не счи
     assert.equal(r.status, 400, area);
   }
 });
+
+test('подозрительная активность попадает в журнал', async () => {
+  const { db } = require('../server.js');
+  const warns = [];
+  const orig = console.warn;
+  console.warn = (m) => warns.push(String(m));
+  try {
+    // неверный пароль сотрудника (свой IP, чтобы не упереться в чужие лимиты)
+    await login('manager@shul.fish', 'wrong', '198.51.100.1');
+    // запрос с чужого сайта
+    const r = await fetch(base + '/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{}' });
+    assert.equal(r.status, 403);
+  } finally { console.warn = orig; }
+  const actions = db.prepare('SELECT action, details FROM audit_log').all();
+  assert.ok(actions.some((a) => a.action === 'Неверный пароль сотрудника' && a.details.includes('manager@shul.fish')));
+  assert.ok(actions.some((a) => a.action === 'Вход сотрудника заблокирован на 15 минут' && a.details.includes('admin@shul.fish')));
+  assert.ok(warns.some((w) => w.startsWith('SECURITY') && w.includes('"login_failed"')));
+  assert.ok(warns.some((w) => w.includes('"csrf_rejected"') && w.includes('evil.example')));
+  // пароль в журнал не попадает
+  assert.ok(!warns.some((w) => w.includes('wrong')));
+});
