@@ -808,6 +808,27 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
     db.prepare("INSERT INTO settings (key, value) VALUES ('fresh_fish_v1', ?)").run(new Date().toISOString());
   });
 }
+/*
+ * Однократно: начальный остаток свежей рыбы — по 20 кг (по просьбе владельца).
+ * Толстолоб продаётся поштучно (~3 кг/шт), поэтому ему 7 шт ≈ 21 кг.
+ * Если остаток уже внесён вручную и он не меньше цели — не трогаем; иначе доводим приходом до цели.
+ */
+if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'fresh_stock_v1'").get()) {
+  const SYS = { id: null, name: 'Система', role: 'auto' };
+  const done = [];
+  tx(() => {
+    for (const f of FRESH_FISH) {
+      const p = db.prepare("SELECT * FROM products WHERE category = 'fresh' AND lower(name) = lower(?)").get(f.name);
+      if (!p) continue;
+      const target = p.unit === 'шт' && p.piece_weight ? Math.ceil(20 / p.piece_weight) : p.unit === 'кг' ? 20 : null;
+      if (target == null || p.stock >= target) continue;
+      applyMovement(p, 'in', round3(target - p.stock), 'Начальный остаток свежей рыбы', SYS);
+      done.push(`${p.name}: ${target} ${p.unit}`);
+    }
+    if (done.length) audit(SYS, 'Склад: начальный остаток свежей рыбы', done.join(', '));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('fresh_stock_v1', ?)").run(new Date().toISOString());
+  });
+}
 const { createSeo } = require('./seo.js');
 const seo = createSeo({ db, CATEGORIES, PUBLIC_DIR, SITE_URL: process.env.SITE_URL });
 const { createTranslator, nameByGlossary } = require('./translate.js');
