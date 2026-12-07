@@ -744,6 +744,70 @@ function applyMovement(product, type, qty, note, user, orderId = null, extra = {
 }
 
 importStockPhotos();
+
+/*
+ * Однократно: раздел «Свежая рыба» — цены, описания (рус./пол.) и фото.
+ * Фото лежат в public/img/products/fresh/<ключ>.jpg (источники — public/img/products/SOURCES.md).
+ * Толстолоб уже есть на сайте — ему дописываем описание и цену, единицу и фото не трогаем.
+ * Товар с таким же названием в этом разделе, добавленный вручную, повторно не создаётся.
+ * Остаток у новых товаров 0 — приход вносится через «Склад» или Google Таблицу.
+ */
+const FRESH_FISH = [
+  { key: 'tolstolob', name: 'Толстолоб', name_pl: 'Tołpyga', price: 25,
+    description: 'Свежий толстолоб — крупная пресноводная рыба с нежным белым мясом. Хорош запечённым, в ухе, для рыбных котлет и жареных стейков.',
+    description_pl: 'Świeża tołpyga — duża ryba słodkowodna o delikatnym białym mięsie. Dobra pieczona, na zupę rybną, na kotlety i smażona w dzwonkach.' },
+  { key: 'karas', name: 'Карась', name_pl: 'Karaś', price: 25,
+    description: 'Свежий карась — классическая речная рыба со сладковатым мясом. Лучше всего жареный до хрустящей корочки или в сметане, подходит и для ухи.',
+    description_pl: 'Świeży karaś — klasyczna ryba słodkowodna o lekko słodkawym mięsie. Najlepszy smażony na chrupko lub duszony w śmietanie, nadaje się też na zupę.' },
+  { key: 'leshch', name: 'Лещ', name_pl: 'Leszcz', price: 15,
+    description: 'Свежий лещ — сочное, в меру жирное мясо. Отлично получается запечённым с луком и лимоном, на гриле, фаршированным, а также для домашнего вяления.',
+    description_pl: 'Świeży leszcz — soczyste, umiarkowanie tłuste mięso. Świetny pieczony z cebulą i cytryną, z grilla, faszerowany, a także do domowego suszenia.' },
+  { key: 'karp', name: 'Карп зеркальный', name_pl: 'Karp lustrzany', price: 28,
+    description: 'Свежий зеркальный карп — почти без чешуи, его легко чистить. Мягкое мясо для жарки, запекания целиком, заливного и рыбного супа.',
+    description_pl: 'Świeży karp lustrzany — prawie bez łusek, łatwo go oczyścić. Delikatne mięso do smażenia, pieczenia w całości, w galarecie i na zupę rybną.' },
+  { key: 'amur', name: 'Амур', name_pl: 'Amur biały', price: 30,
+    description: 'Свежий белый амур — крупная рыба с плотным белым мясом. Подходит для стейков на гриле, запекания и рыбных котлет.',
+    description_pl: 'Świeży amur biały — duża ryba o jędrnym białym mięsie. Doskonały na steki z grilla, do pieczenia i na kotlety rybne.' },
+  { key: 'plotva', name: 'Плотва', name_pl: 'Płoć', price: 18,
+    description: 'Свежая плотва — небольшая речная рыба. Отлично жарится целиком до хруста, хороша для ухи и домашнего вяления.',
+    description_pl: 'Świeża płoć — niewielka ryba rzeczna. Doskonała smażona w całości na chrupko, na zupę rybną i do domowego suszenia.' },
+];
+function attachFreshPhoto(productId, key) {
+  const src = path.join(process.env.STOCK_PHOTOS_DIR || path.join(PUBLIC_DIR, 'img', 'products'), 'fresh', `${key}.jpg`);
+  if (!fs.existsSync(src) || db.prepare('SELECT 1 FROM product_images WHERE product_id = ?').get(productId)) return;
+  const name = `p${productId}-${crypto.randomBytes(8).toString('hex')}.jpg`;
+  fs.copyFileSync(src, path.join(UPLOAD_DIR, name));
+  db.prepare('INSERT INTO product_images (product_id, filename, sort) VALUES (?,?,0)').run(productId, name);
+}
+if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'fresh_fish_v1'").get()) {
+  const done = [];
+  tx(() => {
+    for (const f of FRESH_FISH) {
+      const existing = db.prepare("SELECT * FROM products WHERE category = 'fresh' AND lower(name) = lower(?)").get(f.name);
+      if (existing) {
+        db.prepare(`UPDATE products SET price = ?,
+            description = CASE WHEN description = '' THEN ? ELSE description END,
+            description_pl = CASE WHEN description_pl = '' THEN ? ELSE description_pl END,
+            description_pl_auto = CASE WHEN description_pl = '' THEN ? ELSE description_pl_auto END,
+            description_pl_src = CASE WHEN description_pl = '' THEN ? ELSE description_pl_src END,
+            updated_at = datetime('now') WHERE id = ?`)
+          .run(f.price * 100, f.description, f.description_pl, f.description_pl, f.description, existing.id);
+        attachFreshPhoto(existing.id, f.key);
+        done.push(`${f.name} (обновлён): ${f.price} zł/кг`);
+        continue;
+      }
+      const r = db.prepare(`INSERT INTO products (name, category, description, price, unit, name_pl, name_pl_auto, name_pl_src,
+          description_pl, description_pl_auto, description_pl_src) VALUES (?, 'fresh', ?, ?, 'кг', ?, ?, ?, ?, ?, ?)`)
+        .run(f.name, f.description, f.price * 100, f.name_pl, f.name_pl, f.name, f.description_pl, f.description_pl, f.description);
+      const id = Number(r.lastInsertRowid);
+      db.prepare('UPDATE products SET sku = ? WHERE id = ?').run(uniqueSku(`SF-${String(id).padStart(3, '0')}`), id);
+      attachFreshPhoto(id, f.key);
+      done.push(`${f.name}: ${f.price} zł/кг`);
+    }
+    audit({ id: null, name: 'Система', role: 'auto' }, 'Раздел «Свежая рыба» заполнен', done.join(', '));
+    db.prepare("INSERT INTO settings (key, value) VALUES ('fresh_fish_v1', ?)").run(new Date().toISOString());
+  });
+}
 const { createSeo } = require('./seo.js');
 const seo = createSeo({ db, CATEGORIES, PUBLIC_DIR, SITE_URL: process.env.SITE_URL });
 const { createTranslator, nameByGlossary } = require('./translate.js');
