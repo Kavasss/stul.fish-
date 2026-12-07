@@ -702,7 +702,7 @@ function shapeProduct(p, imgs, user) {
   const out = {
     id: p.id, sku: p.sku, name: p.name, category: p.category, category_name: CATEGORIES[p.category] || p.category,
     description: p.description, name_pl: p.name_pl, description_pl: p.description_pl, price: p.price / 100, unit: p.unit,
-    in_stock: p.stock > 0, featured: !!p.featured, badge: p.badge, piece_weight: p.piece_weight ?? null,
+    in_stock: p.stock > 0, price_on_request: p.price <= 0, featured: !!p.featured, badge: p.badge, piece_weight: p.piece_weight ?? null,
     images: imgs[p.id] || [],
   };
   // Точные остатки, видимость и даты изменения — только сотрудникам
@@ -827,6 +827,34 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
     }
     if (done.length) audit(SYS, 'Склад: начальный остаток свежей рыбы', done.join(', '));
     db.prepare("INSERT INTO settings (key, value) VALUES ('fresh_stock_v1', ?)").run(new Date().toISOString());
+  });
+}
+/*
+ * Однократно: красная икра в наличии, банка 500 г. Цена пока не задана (0 = «цена по запросу»:
+ * на сайте вместо «В корзину» кнопка «Позвонить», заказ через сайт не принимается).
+ * Остаток 1 банка — только чтобы показывалось «В наличии»; настоящее количество вносится через «Склад».
+ */
+if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'red_caviar_v1'").get()) {
+  const SYS = { id: null, name: 'Система', role: 'auto' };
+  tx(() => {
+    if (!db.prepare("SELECT 1 FROM products WHERE category = 'caviar' AND lower(name) LIKE '%красн%'").get()) {
+      const d = 'Красная икра, банка 500 г. Крупное упругое зерно — на бутерброды, блины, тарталетки и к праздничному столу. Цену и наличие уточняйте по телефону +48 690 769 815.';
+      const dpl = 'Ikra czerwona, słoik 500 g. Duże, sprężyste ziarno — na kanapki, bliny, tartaletki i na świąteczny stół. Cenę i dostępność potwierdzisz pod numerem +48 690 769 815.';
+      const r = db.prepare(`INSERT INTO products (name, category, description, price, unit, featured, badge, name_pl, name_pl_auto, name_pl_src,
+          description_pl, description_pl_auto, description_pl_src) VALUES (?, 'caviar', ?, 0, 'банка', 1, 'В наличии', ?, ?, ?, ?, ?, ?)`)
+        .run('Икра красная 500 г', d, 'Ikra czerwona 500 g', 'Ikra czerwona 500 g', 'Икра красная 500 г', dpl, dpl, d);
+      const id = Number(r.lastInsertRowid);
+      db.prepare('UPDATE products SET sku = ? WHERE id = ?').run(uniqueSku(`SF-${String(id).padStart(3, '0')}`), id);
+      const src = path.join(process.env.STOCK_PHOTOS_DIR || path.join(PUBLIC_DIR, 'img', 'products'), 'caviar', 'ikra-red.jpg');
+      if (fs.existsSync(src)) {
+        const name = `p${id}-${crypto.randomBytes(8).toString('hex')}.jpg`;
+        fs.copyFileSync(src, path.join(UPLOAD_DIR, name));
+        db.prepare('INSERT INTO product_images (product_id, filename, sort) VALUES (?,?,0)').run(id, name);
+      }
+      applyMovement(getProductRow(id), 'in', 1, 'Красная икра в наличии (количество уточнить)', SYS);
+      audit(SYS, 'Добавлена красная икра', 'Банка 500 г, цена по запросу, остаток 1 — укажите настоящее количество и цену');
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('red_caviar_v1', ?)").run(new Date().toISOString());
   });
 }
 const { createSeo } = require('./seo.js');
@@ -1330,6 +1358,8 @@ route('POST', '/api/orders', async ({ user, body, req }) => {
       const p = getProductRow(it.product_id);
       // Скрытый товар выглядит для покупателя так же, как несуществующий — название не раскрываем
       if (!p.active) throw new HttpError(404, 'Товар не найден');
+      // Цена 0 — «цена по запросу»: такой товар через сайт не заказывается
+      if (p.price <= 0) throw new HttpError(409, `Цену на «${p.name}» уточняйте по телефону +48 690 769 815 — оформим заказ вручную.`);
       // Вся продукция продаётся упаковками по 1 кг (или поштучно) — только целое количество
       const qty = round3(num(it.qty, { min: 1, max: 1000, name: 'количество' }));
       if (!Number.isInteger(qty)) throw new HttpError(400, `Количество «${p.name}» — только целое число упаковок`);

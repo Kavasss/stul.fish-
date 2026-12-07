@@ -269,6 +269,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 .card-foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .price { font: 600 22px var(--head); color: var(--gold-2); text-shadow: 0 0 12px rgba(243,210,122,.3); white-space: nowrap; }
 .price small { font-size: 13px; color: var(--muted); text-shadow: none; font-weight: 400; }
+.price.ask { font-size: 15px; white-space: normal; line-height: 1.2; }
 
 /* Карточка товара */
 .product-page { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; }

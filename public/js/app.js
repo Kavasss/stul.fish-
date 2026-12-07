@@ -89,6 +89,7 @@ const priceUnit = (p) => (p.piece_weight ? t('p.perKg') : unitName(p.unit));
 const pieceG = (p) => Math.round(p.piece_weight * 1000);
 const lineSum = (i) => Math.round(i.price * i.qty * (i.piece_weight || 1) * 100) / 100;
 function addToCart(p, qty) {
+  if (p.price_on_request) return;
   const step = stepFor(p.unit);
   qty = qty || step;
   const item = state.cart.find((i) => i.id === p.id);
@@ -241,8 +242,8 @@ function productCard(p) {
       <a href="/product/${p.id}" class="card-title">${esc(pName(p))}</a>
       <div class="card-desc">${esc(pDesc(p))}</div>
       <div class="card-foot">
-        <div class="price">${zl(p.price)} <small>/ ${esc(priceUnit(p))}</small></div>
-        <button class="btn sm cart" data-add="${p.id}" ${p.in_stock ? '' : 'disabled'}>${p.in_stock ? `<svg class="cart-ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4h2.2l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h8.3a1.6 1.6 0 0 0 1.6-1.2L20.5 8H6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="19.5" r="1.4" fill="currentColor"/><circle cx="17" cy="19.5" r="1.4" fill="currentColor"/></svg>${t('card.toCart')}` : t('card.none')}</button>
+        ${p.price_on_request ? `<div class="price ask">${t('p.priceAsk')}</div>` : `<div class="price">${zl(p.price)} <small>/ ${esc(priceUnit(p))}</small></div>`}
+        ${p.price_on_request && p.in_stock ? `<a class="btn sm cart" href="tel:+48690769815">📞 ${t('p.call')}</a>` : `<button class="btn sm cart" data-add="${p.id}" ${p.in_stock ? '' : 'disabled'}>${p.in_stock ? `<svg class="cart-ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4h2.2l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h8.3a1.6 1.6 0 0 0 1.6-1.2L20.5 8H6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="19.5" r="1.4" fill="currentColor"/><circle cx="17" cy="19.5" r="1.4" fill="currentColor"/></svg>${t('card.toCart')}` : t('card.none')}</button>`}
       </div>
     </div>
   </article>`;
@@ -341,14 +342,15 @@ async function viewProduct(id) {
       <div>
         <div class="card-cat">${esc(catName(p.category))}</div>
         <h1>${esc(pName(p))}</h1>
-        <div class="price" style="font-size:34px;margin:10px 0 16px">${zl(p.price)} <small>/ ${esc(priceUnit(p))}</small></div>
+        ${p.price_on_request ? `<div class="price ask" style="font-size:28px;margin:10px 0 16px">${t('p.priceAsk')}</div>` : `<div class="price" style="font-size:34px;margin:10px 0 16px">${zl(p.price)} <small>/ ${esc(priceUnit(p))}</small></div>`}
         <p style="white-space:pre-line">${esc(pDesc(p))}</p>
         <dl class="kv" style="margin:18px 0">
           <dt>${t('p.sku')}</dt><dd>${esc(p.sku || '—')}</dd>
           <dt>${t('p.availability')}</dt><dd>${p.in_stock ? `<span class="st ok">${t('p.inStock')}</span>` : `<span class="st out">${t('p.outOfStock')}</span>`}</dd>
           ${p.piece_weight ? `<dt>${t('p.step')}</dt><dd>${esc(t('p.stepPiece', { g: pieceG(p) }))}</dd>` : p.unit === 'кг' ? `<dt>${t('p.step')}</dt><dd>${t('p.stepKg')}</dd>` : ''}
         </dl>
-        ${p.in_stock ? `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+        ${p.in_stock && p.price_on_request ? `<p class="muted" style="margin:0 0 12px">${t('p.askNote')}</p><a class="btn cart" href="tel:+48690769815">📞 ${t('p.call')} +48 690 769 815</a>` : ''}
+        ${p.in_stock && !p.price_on_request ? `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
           <div class="qty"><button id="minus">−</button><input id="qty" value="${step}" inputmode="decimal"><button id="plus">+</button></div>
           <button class="btn cart" id="buy"><svg class="cart-ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4h2.2l2.1 10.2a1.6 1.6 0 0 0 1.6 1.3h8.3a1.6 1.6 0 0 0 1.6-1.2L20.5 8H6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="19.5" r="1.4" fill="currentColor"/><circle cx="17" cy="19.5" r="1.4" fill="currentColor"/></svg>${t('card.toCart')}</button>
         </div>` : ''}
@@ -359,7 +361,7 @@ async function viewProduct(id) {
     $('#mainImg').innerHTML = `<img src="${esc(imgs[th.dataset.i].url)}" alt="">`;
     $$('.thumbs img').forEach((x) => x.classList.toggle('active', x === th));
   }));
-  if (p.in_stock) {
+  if (p.in_stock && !p.price_on_request) {
     const q = $('#qty');
     const norm = (v) => Math.max(step, Math.round(v / step) * step);
     $('#minus').onclick = () => { q.value = norm(Number(q.value.replace(',', '.')) - step); };

@@ -75,12 +75,12 @@ function createSeo({ db, CATEGORIES, PUBLIC_DIR, SITE_URL }) {
         const image = img ? `${site}/uploads/${img.filename}` : base.image;
         return {
           ...base, type: 'product', image,
-          title: L.product(name, fmtPrice(p.price)),
+          title: p.price > 0 ? L.product(name, fmtPrice(p.price)) : `${name} | SHUL.FISH`,
           desc: clip(`${descr} ${L.productTail}`, 160),
           jsonld: {
             '@context': 'https://schema.org', '@type': 'Product', name, sku: p.sku, description: clip(descr, 500),
             image: [image], brand: { '@type': 'Brand', name: 'SHUL.FISH' },
-            offers: {
+            offers: p.price <= 0 ? undefined : {
               '@type': 'Offer', url: urlFor(pathname, lang), priceCurrency: 'PLN', price: (p.price / 100).toFixed(2),
               availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
               itemCondition: 'https://schema.org/NewCondition',

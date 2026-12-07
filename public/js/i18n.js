@@ -36,7 +36,7 @@ const I18N = {
     'home.c.caviar': 'Икра', 'home.c.caviar.s': 'Красная и чёрная', 'home.c.fresh': 'Свежая', 'home.c.fresh.s': 'Охлаждённая рыба на развес', 'home.c.seafood': 'Морепродукты', 'home.c.seafood.s': 'Креветки, мидии, кальмары', 'home.c.salted': 'Малосольная', 'home.c.salted.s': 'Сельдь, лосось, скумбрия', 'home.c.frozen': 'Заморозка', 'home.c.frozen.s': 'Рыба и морепродукты',
     'cat.title': 'Каталог', 'cat.all': 'Все', 'cat.search': 'Поиск…', 'cat.sortPop': 'По популярности', 'cat.sortCheap': 'Сначала дешевле',
     'cat.sortExp': 'Сначала дороже', 'cat.sortName': 'По названию', 'cat.nothing': 'Ничего не найдено', 'cat.tryOther': 'Попробуйте изменить запрос',
-    'p.sku': 'Артикул', 'p.availability': 'Наличие', 'p.inStock': 'В наличии', 'p.outOfStock': 'Нет в наличии', 'p.step': 'Фасовка',
+    'p.sku': 'Артикул', 'p.availability': 'Наличие', 'p.inStock': 'В наличии', 'p.priceAsk': 'Цена по запросу', 'p.call': 'Позвонить', 'p.askNote': 'Цену и наличие уточните по телефону — оформим заказ сразу.', 'p.outOfStock': 'Нет в наличии', 'p.step': 'Фасовка',
     'p.stepKg': 'упаковка ≈1 кг (900–1100 г), цена за 1 кг — итог по фактическому весу', 'p.stepPiece': 'поштучно, 1 шт. ≈ {g} г; цена за 1 кг — итог по фактическому весу', 'p.perKg': 'кг', 'p.piece': '≈ {g} г / шт.', 'p.edit': '✎ Редактировать товар',
     'del.title': 'Доставка и оплата', 'del.city': 'Курьерская доставка', 'del.price': 'Стоимость доставки', 'del.priceKm': '2 zł за каждый начатый километр', 'del.priceMin': 'минимум 10 zł', 'del.pricePickup': 'Самовывоз — бесплатно', 'del.priceNote': 'Расстояние считается по прямой от Bazaru Trocka (Таргувек) до вашего адреса. Точная стоимость показывается в корзине сразу после ввода адреса.', 'del.priceTable': 'до 5 км — 10 zł · 5–6 км — 12 zł · 6–7 км — 14 zł', 'foot.deliveryPrice': '2 zł/км, минимум 10 zł', 'del.areas': 'Куда доставляем', 'del.radius': 'В радиусе 7 км от Bazaru Trocka (Таргувек). Расстояние проверяется автоматически по адресу при оформлении заказа. В том числе:',
     'del.cityText': 'Курьер привезёт заказ в день оформления при заказе до 16:00. Менеджер позвонит для подтверждения состава и времени.',
@@ -88,7 +88,7 @@ const I18N = {
     'home.c.caviar': 'Ikra', 'home.c.caviar.s': 'Czerwona ikra i kawior', 'home.c.fresh': 'Świeże', 'home.c.fresh.s': 'Schłodzone ryby na wagę', 'home.c.seafood': 'Owoce morza', 'home.c.seafood.s': 'Krewetki, małże, kałamarnice', 'home.c.salted': 'Lekko solone', 'home.c.salted.s': 'Śledź, łosoś, makrela', 'home.c.frozen': 'Mrożonki', 'home.c.frozen.s': 'Ryby i owoce morza',
     'cat.title': 'Katalog', 'cat.all': 'Wszystkie', 'cat.search': 'Szukaj…', 'cat.sortPop': 'Najpopularniejsze', 'cat.sortCheap': 'Od najtańszych',
     'cat.sortExp': 'Od najdroższych', 'cat.sortName': 'Według nazwy', 'cat.nothing': 'Nic nie znaleziono', 'cat.tryOther': 'Spróbuj zmienić zapytanie',
-    'p.sku': 'Kod produktu', 'p.availability': 'Dostępność', 'p.inStock': 'Dostępny', 'p.outOfStock': 'Brak w magazynie', 'p.step': 'Opakowanie',
+    'p.sku': 'Kod produktu', 'p.availability': 'Dostępność', 'p.inStock': 'Dostępny', 'p.priceAsk': 'Cena na zapytanie', 'p.call': 'Zadzwoń', 'p.askNote': 'Cenę i dostępność potwierdzisz telefonicznie — od razu przyjmiemy zamówienie.', 'p.outOfStock': 'Brak w magazynie', 'p.step': 'Opakowanie',
     'p.stepKg': 'opakowanie ≈1 kg (900–1100 g), cena za 1 kg — kwota wg rzeczywistej wagi', 'p.stepPiece': 'na sztuki, 1 szt. ≈ {g} g; cena za 1 kg — kwota wg rzeczywistej wagi', 'p.perKg': 'kg', 'p.piece': '≈ {g} g / szt.', 'p.edit': '✎ Edytuj produkt',
     'del.title': 'Dostawa i płatność', 'del.city': 'Dostawa kurierska', 'del.price': 'Koszt dostawy', 'del.priceKm': '2 zł za każdy rozpoczęty kilometr', 'del.priceMin': 'minimum 10 zł', 'del.pricePickup': 'Odbiór osobisty — bezpłatnie', 'del.priceNote': 'Odległość liczona jest w linii prostej od Bazaru Trocka (Targówek) do Twojego adresu. Dokładny koszt pojawia się w koszyku zaraz po wpisaniu adresu.', 'del.priceTable': 'do 5 km — 10 zł · 5–6 km — 12 zł · 6–7 km — 14 zł', 'foot.deliveryPrice': '2 zł/km, minimum 10 zł', 'del.areas': 'Gdzie dostarczamy', 'del.radius': 'W promieniu 7 km od Bazaru Trocka (Targówek). Odległość sprawdzamy automatycznie na podstawie adresu przy składaniu zamówienia. M.in.:',
     'del.cityText': 'Przy zamówieniu do 16:00 kurier dostarczy je tego samego dnia. Konsultant zadzwoni, aby potwierdzić skład zamówienia i godzinę dostawy.',
@@ -144,7 +144,7 @@ const catName = (code) => CAT_NAMES[LANG][code] || CAT_NAMES.ru[code] || code;
 const unitName = (u) => (UNIT_NAMES[LANG] && UNIT_NAMES[LANG][u]) || u;
 const statusName = (s) => STATUS_NAMES[LANG][s] || s;
 // Метки на карточках задаются в админке свободным текстом — переводим частые
-const BADGES_PL = { 'ХИТ': 'HIT', 'НОВИНКА': 'NOWOŚĆ', 'НОВОЕ': 'NOWOŚĆ', 'АКЦИЯ': 'PROMOCJA', 'СКИДКА': 'RABAT', 'ПОДАРОК': 'PREZENT', 'НАБОР': 'ZESTAW' };
+const BADGES_PL = { 'ХИТ': 'HIT', 'НОВИНКА': 'NOWOŚĆ', 'НОВОЕ': 'NOWOŚĆ', 'АКЦИЯ': 'PROMOCJA', 'СКИДКА': 'RABAT', 'ПОДАРОК': 'PREZENT', 'НАБОР': 'ZESTAW', 'В НАЛИЧИИ': 'DOSTĘPNE' };
 const badgeName = (b) => (LANG === 'pl' && BADGES_PL[String(b).toUpperCase()]) || b;
 const pName = (p) => (LANG === 'pl' && p.name_pl) || p.name;
 const pDesc = (p) => (LANG === 'pl' && p.description_pl) || p.description;
