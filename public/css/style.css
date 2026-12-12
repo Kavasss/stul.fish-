@@ -614,3 +614,8 @@ body.no-ads ins.adsbygoogle, body.no-ads .google-auto-placed { display: none !im
 .panel, .card, .cat { backdrop-filter: blur(6px); }
 @media (prefers-reduced-motion: reduce) { .fish, .fish svg, .b, .bg-glow { animation: none !important; } .b { display: none; } }
 @media (max-width: 700px) { .f3, .f7, .f6 { display: none; } .fish { opacity: .4; } }
+/* Соцсети в подвале */
+.socials { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.socials a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px; border: 1px solid rgba(226,185,90,.4); color: var(--gold-2); font-weight: 600; font-size: 14px; text-decoration: none; transition: background .2s, border-color .2s; }
+.socials a:hover { background: rgba(226,185,90,.12); border-color: var(--gold-2); }
+.socials svg { width: 20px; height: 20px; fill: currentColor; }
