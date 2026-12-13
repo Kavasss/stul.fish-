@@ -883,11 +883,16 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
   });
 }
 // Однократно: без складского учёта значок «В наличии» ничего не значит — убираем его у товаров
-if (!STOCK_TRACKING && process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'stock_off_badges_v1'").get()) {
+// v2: SQLite upper() не знает кириллицу, поэтому сравниваем в JS.
+if (!STOCK_TRACKING && process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'stock_off_badges_v2'").get()) {
   tx(() => {
-    const n = db.prepare("UPDATE products SET badge = '', updated_at = datetime('now') WHERE upper(badge) = 'В НАЛИЧИИ'").run().changes;
+    const clear = db.prepare("UPDATE products SET badge = '', updated_at = datetime('now') WHERE id = ?");
+    let n = 0;
+    for (const r of db.prepare("SELECT id, badge FROM products WHERE badge != ''").all()) {
+      if (String(r.badge).trim().toLowerCase() === 'в наличии') { clear.run(r.id); n++; }
+    }
     if (n) audit({ id: null, name: 'Система', role: 'auto' }, 'Складской учёт отключён', `Убран значок «В наличии» у товаров: ${n}`);
-    db.prepare("INSERT INTO settings (key, value) VALUES ('stock_off_badges_v1', ?)").run(new Date().toISOString());
+    db.prepare("INSERT INTO settings (key, value) VALUES ('stock_off_badges_v2', ?)").run(new Date().toISOString());
   });
 }
 const { createSeo } = require('./seo.js');
