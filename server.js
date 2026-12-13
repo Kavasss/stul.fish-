@@ -857,6 +857,28 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
     db.prepare("INSERT INTO settings (key, value) VALUES ('red_caviar_v1', ?)").run(new Date().toISOString());
   });
 }
+/*
+ * Однократно: у красной икры появилась цена — 300 zł за кг. Банка 500 г продаётся поштучно
+ * (piece_weight 0,5 кг), поэтому на сайте «300 zł / кг», а банка ≈ 150 zł.
+ * Цену трогаем, только если она ещё «по запросу»; описание — только если его не меняли вручную.
+ */
+if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'red_caviar_price_v1'").get()) {
+  const SYS = { id: null, name: 'Система', role: 'auto' };
+  tx(() => {
+    const p = db.prepare("SELECT * FROM products WHERE category = 'caviar' AND name = 'Икра красная 500 г'").get();
+    if (p && p.price <= 0) {
+      db.prepare("UPDATE products SET price = 30000, piece_weight = 0.5, updated_at = datetime('now') WHERE id = ?").run(p.id);
+      const oldRu = 'Красная икра, банка 500 г. Крупное упругое зерно — на бутерброды, блины, тарталетки и к праздничному столу. Цену и наличие уточняйте по телефону +48 690 769 815.';
+      const oldPl = 'Ikra czerwona, słoik 500 g. Duże, sprężyste ziarno — na kanapki, bliny, tartaletki i na świąteczny stół. Cenę i dostępność potwierdzisz pod numerem +48 690 769 815.';
+      const ru = 'Красная икра, банка 500 г. Крупное упругое зерно — на бутерброды, блины, тарталетки и к праздничному столу. Цена 300 zł за кг, банка 500 г — 150 zł.';
+      const pl = 'Ikra czerwona, słoik 500 g. Duże, sprężyste ziarno — na kanapki, bliny, tartaletki i na świąteczny stół. Cena 300 zł za kg, słoik 500 g — 150 zł.';
+      if (p.description === oldRu) db.prepare('UPDATE products SET description = ? WHERE id = ?').run(ru, p.id);
+      if (p.description_pl === oldPl) db.prepare('UPDATE products SET description_pl = ?, description_pl_auto = ?, description_pl_src = ? WHERE id = ?').run(pl, pl, ru, p.id);
+      audit(SYS, 'Цена красной икры', 'Было: цена по запросу. Стало: 300 zł за кг, банка 500 г ≈ 150 zł');
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('red_caviar_price_v1', ?)").run(new Date().toISOString());
+  });
+}
 const { createSeo } = require('./seo.js');
 const seo = createSeo({ db, CATEGORIES, PUBLIC_DIR, SITE_URL: process.env.SITE_URL });
 const { createTranslator, nameByGlossary } = require('./translate.js');
