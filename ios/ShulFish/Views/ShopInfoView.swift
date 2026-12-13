@@ -42,6 +42,7 @@ struct ShopInfoView: View {
                     .allowsHitTesting(false)
 
                     block(L.t("shop.address"), L.t("shop.addressText"))
+                    block(L.t("shop.hours"), L.t("shop.hoursText"))
                     block(L.t("shop.delivery"), L.t("shop.deliveryText"))
                     OrderHoursBanner()
 
