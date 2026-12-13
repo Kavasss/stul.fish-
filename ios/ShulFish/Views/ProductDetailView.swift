@@ -80,9 +80,13 @@ struct ProductDetailView: View {
 
     private func stockLine(_ p: Product) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(p.inStock ? L.t("p.inStock") : L.t("p.out"), systemImage: p.inStock ? "checkmark.circle.fill" : "xmark.circle")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(p.inStock ? Theme.ok : Theme.muted)
+            // Складской учёт на сайте выключен: «В наличии» не показываем,
+            // «Нет в наличии» — только если сайт снова включит учёт.
+            if !p.inStock {
+                Label(L.t("p.out"), systemImage: "xmark.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+            }
             if let w = p.pieceWeight {
                 Text(L.t("p.stepPiece", ["g": "\(Int((w * 1000).rounded()))"])).font(.footnote).foregroundStyle(Theme.muted)
             } else if p.unit == "кг" {

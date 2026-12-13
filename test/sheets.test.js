@@ -80,6 +80,7 @@ before(async () => {
   await new Promise((r) => gas.listen(0, r));
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'shulfish-sheets-'));
   process.env.SEED_DEMO = '1';
+process.env.STOCK_TRACKING = '1'; // эти тесты проверяют складской учёт (по умолчанию он выключен — stock-off.test.js)
   process.env.TRANSLATE_URL = 'off';
 process.env.GEOCODER_URL = 'off';
 process.env.ORDER_HOURS = 'off'; // заказы круглосуточно (время приёма проверяется в hours.test.js)

@@ -19,6 +19,9 @@ const SESSION_DAYS = 14;
 const MAX_BODY = 8 * 1024 * 1024;        // только для загрузки фото
 const MAX_JSON_BODY = 64 * 1024;         // все остальные запросы
 const MAX_PASSWORD = 256;
+// Складской учёт выключен: товары всегда «в наличии», заказ не меняет остаток, разделы склада скрыты.
+// Вернуть учёт — STOCK_TRACKING=1 в настройках сервера (старые остатки и движения сохранены в базе).
+const STOCK_TRACKING = process.env.STOCK_TRACKING === '1';
 const MAX_GUEST_QTY = 100;               // максимум упаковок одной позиции в заказе покупателя
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -702,12 +705,12 @@ function shapeProduct(p, imgs, user) {
   const out = {
     id: p.id, sku: p.sku, name: p.name, category: p.category, category_name: CATEGORIES[p.category] || p.category,
     description: p.description, name_pl: p.name_pl, description_pl: p.description_pl, price: p.price / 100, unit: p.unit,
-    in_stock: p.stock > 0, price_on_request: p.price <= 0, featured: !!p.featured, badge: p.badge, piece_weight: p.piece_weight ?? null,
+    in_stock: STOCK_TRACKING ? p.stock > 0 : true, price_on_request: p.price <= 0, featured: !!p.featured, badge: p.badge, piece_weight: p.piece_weight ?? null,
     images: imgs[p.id] || [],
   };
   // Точные остатки, видимость и даты изменения — только сотрудникам
   if (seesStock(user)) {
-    out.stock = p.stock;
+    if (STOCK_TRACKING) out.stock = p.stock;
     out.active = !!p.active;
     out.updated_at = p.updated_at;
     out.name_pl_auto = p.name_pl_auto; out.description_pl_auto = p.description_pl_auto;
@@ -879,6 +882,14 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
     db.prepare("INSERT INTO settings (key, value) VALUES ('red_caviar_price_v1', ?)").run(new Date().toISOString());
   });
 }
+// Однократно: без складского учёта значок «В наличии» ничего не значит — убираем его у товаров
+if (!STOCK_TRACKING && process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'stock_off_badges_v1'").get()) {
+  tx(() => {
+    const n = db.prepare("UPDATE products SET badge = '', updated_at = datetime('now') WHERE upper(badge) = 'В НАЛИЧИИ'").run().changes;
+    if (n) audit({ id: null, name: 'Система', role: 'auto' }, 'Складской учёт отключён', `Убран значок «В наличии» у товаров: ${n}`);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('stock_off_badges_v1', ?)").run(new Date().toISOString());
+  });
+}
 const { createSeo } = require('./seo.js');
 const seo = createSeo({ db, CATEGORIES, PUBLIC_DIR, SITE_URL: process.env.SITE_URL });
 const { createTranslator, nameByGlossary } = require('./translate.js');
@@ -992,7 +1003,7 @@ function need(user, perm) {
   if (perm && !can(user, perm)) throw new HttpError(403, 'Недостаточно прав');
 }
 
-route('GET', '/api/meta', () => ({ orders_paused: ordersPaused(), order_hours: ORDER_HOURS && { from: hhmm(ORDER_HOURS.from), to: hhmm(ORDER_HOURS.to), days: ORDER_HOURS.days }, orders_open_now: ordersOpenAt(), categories: CATEGORIES, units: UNITS, permissions: PERMISSIONS, admin_only: ADMIN_ONLY, movement_types: MOVEMENT_TYPES, order_statuses: ORDER_STATUSES, delivery_areas: DELIVERY_AREAS, delivery_radius_km: DELIVERY_RADIUS_KM, delivery_price_per_km: DELIVERY_PRICE_PER_KM / 100, default_manager_perms: DEFAULT_MANAGER_PERMS }));
+route('GET', '/api/meta', () => ({ stock_tracking: STOCK_TRACKING, orders_paused: ordersPaused(), order_hours: ORDER_HOURS && { from: hhmm(ORDER_HOURS.from), to: hhmm(ORDER_HOURS.to), days: ORDER_HOURS.days }, orders_open_now: ordersOpenAt(), categories: CATEGORIES, units: UNITS, permissions: PERMISSIONS, admin_only: ADMIN_ONLY, movement_types: MOVEMENT_TYPES, order_statuses: ORDER_STATUSES, delivery_areas: DELIVERY_AREAS, delivery_radius_km: DELIVERY_RADIUS_KM, delivery_price_per_km: DELIVERY_PRICE_PER_KM / 100, default_manager_perms: DEFAULT_MANAGER_PERMS }));
 route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
 
 route('POST', '/api/auth/register', ({ body, req, res }) => {
@@ -1139,7 +1150,7 @@ route('POST', '/api/products', ({ user, body }) => {
     const r = db.prepare(`INSERT INTO products (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((c) => f[c]));
     if (!f.sku) db.prepare('UPDATE products SET sku = ? WHERE id = ?').run(uniqueSku(`SF-${String(r.lastInsertRowid).padStart(3, '0')}`), r.lastInsertRowid);
     const p = getProductRow(r.lastInsertRowid);
-    if (initial > 0) {
+    if (initial > 0 && STOCK_TRACKING) {
       if (!can(user, 'stock.manage')) throw new HttpError(403, 'Нет прав на оприходование');
       applyMovement(p, 'in', initial, 'Начальный остаток', user);
     }
@@ -1232,8 +1243,10 @@ route('PUT', '/api/images/:id/main', ({ user, params }) => {
 });
 
 // --- Склад ---
+const STOCK_OFF = 'Складской учёт отключён';
 route('POST', '/api/stock/:id', ({ user, params, body }) => {
   need(user, 'stock.manage');
+  if (!STOCK_TRACKING) throw new HttpError(410, STOCK_OFF);
   const type = body.type;
   if (!['in', 'out', 'writeoff', 'adjust'].includes(type)) throw new HttpError(400, 'Неизвестный тип операции');
   const qtyIn = round3(num(body.qty, { min: 0, max: 1e6, name: 'количество' }));
@@ -1260,6 +1273,7 @@ route('POST', '/api/stock/:id', ({ user, params, body }) => {
 });
 route('GET', '/api/stock/movements', ({ user, query }) => {
   need(user, 'inventory.view');
+  if (!STOCK_TRACKING) throw new HttpError(410, STOCK_OFF);
   const where = [];
   const args = [];
   if (query.get('product_id')) { where.push('m.product_id = ?'); args.push(Number(query.get('product_id'))); }
@@ -1306,10 +1320,12 @@ function periodFromQuery(query) {
 }
 route('GET', '/api/inventory', ({ user, query }) => {
   need(user, 'inventory.view');
+  if (!STOCK_TRACKING) throw new HttpError(410, STOCK_OFF);
   return inventoryReport(...periodFromQuery(query));
 });
 route('GET', '/api/inventory.csv', ({ user, query, res }) => {
   need(user, 'inventory.view');
+  if (!STOCK_TRACKING) throw new HttpError(410, STOCK_OFF);
   const rep = inventoryReport(...periodFromQuery(query));
   const head = ['Артикул', 'Товар', 'Категория', 'Ед.', 'Остаток', 'Мин. остаток', 'Себестоимость', 'Цена', 'Сумма по себест.', 'Сумма по цене', `Приход ${rep.from}–${rep.to}`, 'Продано', 'Расход/списание', 'Корректировки', 'Статус'];
   // Защита от формул в Excel: текст, начинающийся с = + - @, экранируем апострофом
@@ -1386,7 +1402,7 @@ route('POST', '/api/orders', async ({ user, body, req }) => {
       const qty = round3(num(it.qty, { min: 1, max: 1000, name: 'количество' }));
       if (!Number.isInteger(qty)) throw new HttpError(400, `Количество «${p.name}» — только целое число упаковок`);
       if (!seesStock(user) && qty > MAX_GUEST_QTY) throw new HttpError(400, `Количество «${p.name}» — не больше ${MAX_GUEST_QTY}. Для оптового заказа позвоните нам.`);
-      applyMovement(p, 'sale', -qty, `Заказ №${oid}`, user, oid);
+      if (STOCK_TRACKING) applyMovement(p, 'sale', -qty, `Заказ №${oid}`, user, oid);
       db.prepare('INSERT INTO order_items (order_id,product_id,name,name_pl,unit,price,qty,piece_weight) VALUES (?,?,?,?,?,?,?,?)').run(oid, p.id, p.name, p.name_pl || '', p.unit, p.price, qty, p.piece_weight ?? null);
       // поштучно по цене за кг: штуки × примерный вес × цена за кг (точную сумму по весу задаёт менеджер)
       total += Math.round(p.price * qty * (p.piece_weight || 1));
@@ -1625,8 +1641,9 @@ route('PUT', '/api/orders/:id/status', ({ user, params, body }) => {
     if (o.status === status) return;
     if (o.status === 'cancelled') throw new HttpError(409, 'Отменённый заказ нельзя вернуть в работу — оформите новый');
     if (status === 'cancelled' && !o.is_test) {
-      // Возвращаем товар на склад
-      for (const it of db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id)) {
+      // Возвращаем товар на склад — только если заказ его списывал (при выключенном учёте не списывает)
+      const wasSold = db.prepare("SELECT 1 FROM stock_movements WHERE order_id = ? AND type = 'sale'").get(o.id);
+      for (const it of wasSold ? db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id) : []) {
         const p = db.prepare('SELECT * FROM products WHERE id = ?').get(it.product_id);
         if (p) applyMovement(p, 'return', it.qty, `Отмена заказа №${o.id}`, user, o.id);
       }
@@ -1799,7 +1816,7 @@ route('GET', '/api/stats', ({ user }) => {
   }
   if (can(user, 'inventory.view')) {
     out.revenue_30d = (db.prepare("SELECT COALESCE(SUM(total),0) s FROM orders WHERE status != 'cancelled' AND is_test = 0 AND created_at >= datetime('now','-30 days')").get().s) / 100;
-    out.low_stock = db.prepare('SELECT id, name, stock, min_stock, unit FROM products WHERE stock <= min_stock ORDER BY stock').all();
+    if (STOCK_TRACKING) out.low_stock = db.prepare('SELECT id, name, stock, min_stock, unit FROM products WHERE stock <= min_stock ORDER BY stock').all();
     out.products = db.prepare('SELECT COUNT(*) c FROM products').get().c;
   }
   if (user.role === 'admin' && WEAK_ACCOUNTS.length) {

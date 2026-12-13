@@ -231,6 +231,9 @@ function updateHeader() {
   $('#accountLink').title = state.me ? t('nav.accountOf', { name: state.me.name }) : t('nav.login');
 }
 
+// Складской учёт: выключен — нет остатков, «наличия» и разделов склада
+const stockOn = () => !!state.meta?.stock_tracking;
+
 /* ---------------- Витрина ---------------- */
 function productCard(p) {
   const badge = p.badge ? `<span class="badge${p.category === 'caviar' ? ' red' : ''}">${esc(badgeName(p.badge))}</span>` : '';
@@ -346,7 +349,7 @@ async function viewProduct(id) {
         <p style="white-space:pre-line">${esc(pDesc(p))}</p>
         <dl class="kv" style="margin:18px 0">
           <dt>${t('p.sku')}</dt><dd>${esc(p.sku || '—')}</dd>
-          <dt>${t('p.availability')}</dt><dd>${p.in_stock ? `<span class="st ok">${t('p.inStock')}</span>` : `<span class="st out">${t('p.outOfStock')}</span>`}</dd>
+          ${stockOn() ? `<dt>${t('p.availability')}</dt><dd>${p.in_stock ? `<span class="st ok">${t('p.inStock')}</span>` : `<span class="st out">${t('p.outOfStock')}</span>`}</dd>` : ''}
           ${p.piece_weight ? `<dt>${t('p.step')}</dt><dd>${esc(t('p.stepPiece', { g: pieceG(p) }))}</dd>` : p.unit === 'кг' ? `<dt>${t('p.step')}</dt><dd>${t('p.stepKg')}</dd>` : ''}
         </dl>
         ${p.in_stock && p.price_on_request ? `<p class="muted" style="margin:0 0 12px">${t('p.askNote')}</p><a class="btn cart" href="tel:+48690769815">📞 ${t('p.call')} +48 690 769 815</a>` : ''}
@@ -633,7 +636,7 @@ const ADMIN_SECTIONS = [
 async function viewAdmin(section = 'dashboard') {
   if (!state.me) { navigate('/login'); return; }
   if (!isStaff()) { app.innerHTML = '<div class="empty"><div class="big">Доступ запрещён</div>Раздел только для сотрудников.</div>'; return; }
-  const allowed = ADMIN_SECTIONS.filter(([, , p]) => !p || (p === 'admin' ? state.me.role === 'admin' : can(p)));
+  const allowed = ADMIN_SECTIONS.filter(([k, , p]) => (stockOn() || !['inventory', 'movements'].includes(k)) && (!p || (p === 'admin' ? state.me.role === 'admin' : can(p))));
   if (!allowed.find(([k]) => k === section)) section = 'dashboard';
   let stats = {};
   try { stats = await api('GET', '/api/stats'); } catch { /* нет прав на сводку */ }
@@ -736,16 +739,16 @@ async function adminProducts(main) {
       </div>
     </div>
     <div class="table-wrap"><table id="ptable">
-      <tr><th>Товар</th><th>Категория</th><th class="num">Цена</th>${can('inventory.view') ? '<th class="num">Себест.</th>' : ''}<th class="num">Остаток</th><th>Статус</th><th></th></tr>
+      <tr><th>Товар</th><th>Категория</th><th class="num">Цена</th>${can('inventory.view') ? '<th class="num">Себест.</th>' : ''}${stockOn() ? '<th class="num">Остаток</th>' : ''}<th>Статус</th><th></th></tr>
       ${products.map((p) => `<tr data-name="${esc((p.name + ' ' + p.sku).toLowerCase())}">
         <td><div class="prod-cell"><div class="mini-thumb">${productImage(p)}</div><div><b>${esc(p.name)}</b><div class="muted" style="font-size:12px">${esc(p.sku)} · фото: ${p.images.length}</div></div></div></td>
         <td data-l="Категория">${esc(p.category_name)}</td>
         <td class="num" data-l="Цена">${zl(p.price)}/${p.piece_weight ? 'кг' : esc(p.unit)}${p.piece_weight ? `<div class="muted" style="font-size:12px">≈${fmtQty(p.piece_weight)} кг/шт</div>` : ''}</td>
         ${can('inventory.view') ? `<td class="num muted" data-l="Себест.">${zl(p.cost)}</td>` : ''}
-        <td class="num" data-l="Остаток">${fmtQty(p.stock)} ${esc(p.unit)}</td>
-        <td class="st-cell">${!p.active ? '<span class="st off">Скрыт</span>' : p.stock <= 0 ? '<span class="st out">Нет</span>' : p.min_stock !== undefined && p.stock <= p.min_stock ? '<span class="st low">Мало</span>' : '<span class="st ok">В наличии</span>'}</td>
+        ${stockOn() ? `<td class="num" data-l="Остаток">${fmtQty(p.stock)} ${esc(p.unit)}</td>` : ''}
+        <td class="st-cell">${!p.active ? '<span class="st off">Скрыт</span>' : !stockOn() ? '<span class="st ok">На сайте</span>' : p.stock <= 0 ? '<span class="st out">Нет</span>' : p.min_stock !== undefined && p.stock <= p.min_stock ? '<span class="st low">Мало</span>' : '<span class="st ok">В наличии</span>'}</td>
         <td class="num actions-cell">
-          ${can('stock.manage') ? `<button class="btn sm ghost" data-stock="${p.id}">Склад</button>` : ''}
+          ${can('stock.manage') && stockOn() ? `<button class="btn sm ghost" data-stock="${p.id}">Склад</button>` : ''}
           <button class="btn sm" data-edit="${p.id}">Изменить</button>
         </td></tr>`).join('')}
     </table></div>`;
@@ -781,12 +784,12 @@ async function editProduct(id) {
       </div>
       <div class="form-row">
         <label class="field">Единица<select class="input" name="unit">${m.units.map((u) => `<option ${u === p.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-        <label class="field">Мин. остаток (сигнал «мало»)<input class="input" name="min_stock" type="number" step="0.1" min="0" value="${p.min_stock ?? 0}"></label>
+        ${stockOn() ? `<label class="field">Мин. остаток (сигнал «мало»)<input class="input" name="min_stock" type="number" step="0.1" min="0" value="${p.min_stock ?? 0}"></label>` : '<div></div>'}
       </div>
       <label class="field">Поштучно по цене за кг: примерный вес 1 шт., кг <span class="muted">(пусто — обычный товар; например 0,5 — цена указывается за 1 кг, заказ в штуках, единица «шт»)</span><input class="input" name="piece_weight" inputmode="decimal" placeholder="не продаётся поштучно" value="${p.piece_weight ?? ''}"></label>
       <div class="form-row">
         <label class="field">Метка на карточке<input class="input" name="badge" maxlength="16" placeholder="ХИТ, NEW, PREMIUM…" value="${esc(p.badge)}"></label>
-        ${!id && can('stock.manage') ? '<label class="field">Начальный остаток<input class="input" name="initial_stock" type="number" step="0.1" min="0" value="0"></label>' : '<div></div>'}
+        ${!id && can('stock.manage') && stockOn() ? '<label class="field">Начальный остаток<input class="input" name="initial_stock" type="number" step="0.1" min="0" value="0"></label>' : '<div></div>'}
       </div>
       <div style="display:flex;gap:18px;flex-wrap:wrap">
         <label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}> Показывать на сайте</label>
@@ -810,7 +813,7 @@ async function editProduct(id) {
         name: f.name.value, sku: f.sku.value, category: f.category.value, description: f.description.value,
         name_pl: f.name_pl.value, description_pl: f.description_pl.value,
         name_pl_auto: !!f._plAuto?.name, description_pl_auto: !!f._plAuto?.text,
-        unit: f.unit.value, min_stock: f.min_stock.value || 0, badge: f.badge.value, piece_weight: f.piece_weight.value,
+        unit: f.unit.value, min_stock: f.min_stock ? (f.min_stock.value || 0) : undefined, badge: f.badge.value, piece_weight: f.piece_weight.value,
         active: f.active.checked, featured: f.featured.checked,
       };
       if (!priceLock) { body.price = f.price.value || 0; if (f.cost) body.cost = f.cost.value || 0; }
