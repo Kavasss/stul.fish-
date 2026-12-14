@@ -906,6 +906,50 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
     db.prepare("INSERT INTO settings (key, value) VALUES ('red_caviar_price_v1', ?)").run(new Date().toISOString());
   });
 }
+// Однократно: описания товарам, у которых их нет (RU + PL). Заполненные вручную не трогаем.
+if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'empty_descriptions_v1'").get()) {
+  // артикул: [название на сайте, описание RU, описание PL]
+  const D = {
+    'SF-001': ['Скумбрия Холодного копчения', 'Скумбрия холодного копчения — нежная, в меру жирная, с мягким дымным ароматом. Готова к столу: нарежьте ломтиками к картофелю, на бутерброды или в салат.',
+      'Makrela wędzona na zimno — delikatna, umiarkowanie tłusta, z łagodnym aromatem dymu. Gotowa do jedzenia: pokrój w plastry do ziemniaków, na kanapki albo do sałatki.'],
+    'SF-007': ['Лосось копченый', 'Лосось холодного копчения — сочное шелковистое мясо с лёгким дымком. Тонкие ломтики хороши на бутерброды, с блинами, в роллы и салаты.',
+      'Łosoś wędzony na zimno — soczyste, jedwabiste mięso z delikatną nutą dymu. Cienkie plastry świetnie pasują na kanapki, do blinów, sushi i sałatek.'],
+    'SF-005': ['Вомер холодного копчения', 'Вомер холодного копчения — плоская морская рыба с плотным белым мясом и деликатным вкусом. Хорош в нарезке и как закуска к столу.',
+      'Womer wędzony na zimno — płaska ryba morska o zwartym, białym mięsie i delikatnym smaku. Świetny pokrojony w plastry jako przekąska.'],
+    'SF-008': ['Масляная Холодного копчения', 'Масляная рыба холодного копчения — очень нежное, тающее во рту мясо, жирное и сочное. Рыба жирная, поэтому её едят небольшими порциями, тонкими ломтиками.',
+      'Ryba maślana wędzona na zimno — bardzo delikatne, rozpływające się w ustach, tłuste i soczyste mięso. To tłusta ryba, dlatego je się ją w małych porcjach, cienko pokrojoną.'],
+    'SF-010': ['Юкола из лосося', 'Юкола из лосося — вяленые полоски лосося по северному рецепту. Плотная, ароматная, насыщенная по вкусу: к пиву, в дорогу или как перекус.',
+      'Jukola z łososia — suszone paski łososia według północnej receptury. Zwarta, aromatyczna, o intensywnym smaku: do piwa, w podróż albo na przekąskę.'],
+    'SF-002': ['Дорада вяленая', 'Дорада вяленая — плотное солоноватое мясо с ярким морским вкусом. Классическая закуска к пиву: снимите кожу и разберите на волокна.',
+      'Dorada suszona — zwarte, lekko słone mięso o wyrazistym morskim smaku. Klasyczna przekąska do piwa: zdejmij skórę i rozdziel mięso na włókna.'],
+    'SF-006': ['Вомер вяленый', 'Вомер вяленый — плоская морская рыба с плотным, в меру солёным мясом. Легко чистится, костей немного — отличная закуска к пиву.',
+      'Womer suszony — płaska ryba morska o zwartym, umiarkowanie słonym mięsie. Łatwo się obiera, ma niewiele ości — świetna przekąska do piwa.'],
+    'SF-004': ['Плотва с икрой', 'Плотва с икрой — вяленая речная рыба, внутри икра. Солоноватая, с насыщенным вкусом — любимая закуска к пиву.',
+      'Płoć z ikrą — suszona ryba rzeczna z ikrą w środku. Lekko słona, o wyrazistym smaku — ulubiona przekąska do piwa.'],
+    'SF-003': ['Плотва', 'Плотва сушёная — небольшая речная рыбка, хорошо просушенная и в меру солёная. Классика к пиву.',
+      'Płoć suszona — niewielka ryba rzeczna, dobrze wysuszona i umiarkowanie słona. Klasyka do piwa.'],
+    'SF-009': ['Корюшка', 'Корюшка сушёная — маленькая рыбка с характерным свежим ароматом. Едят целиком, хрустящая и солоноватая — к пиву и как снек.',
+      'Stynka suszona — mała rybka o charakterystycznym świeżym aromacie. Je się ją w całości, chrupiąca i lekko słona — do piwa i jako przekąska.'],
+    'SF-011': ['Скумбрия мороженная', 'Скумбрия мороженая, целая. Жирная и сочная рыба: запекайте в духовке или на гриле, жарьте, солите или коптите сами. Размораживайте в холодильнике.',
+      'Makrela mrożona, w całości. Tłusta i soczysta ryba: piecz w piekarniku lub na grillu, smaż, sól albo wędź samodzielnie. Rozmrażaj w lodówce.'],
+    'SF-012': ['Хек мороженный', 'Хек мороженый — нежное белое мясо, мало костей, мягкий вкус. Подходит для жарки, запекания, котлет и детского меню. Размораживайте в холодильнике.',
+      'Morszczuk mrożony — delikatne białe mięso, mało ości, łagodny smak. Nadaje się do smażenia, pieczenia, kotletów i menu dla dzieci. Rozmrażaj w lodówce.'],
+  };
+  tx(() => {
+    const filled = [];
+    for (const [sku, [name, ru, pl]] of Object.entries(D)) {
+      // артикул и название вместе: на другой базе тот же артикул может быть у другого товара
+      const p = db.prepare('SELECT * FROM products WHERE sku = ?').get(sku);
+      if (!p || p.name.trim().toLowerCase() !== name.toLowerCase()) continue;
+      let changed = false;
+      if (!String(p.description || '').trim()) { db.prepare('UPDATE products SET description = ? WHERE id = ?').run(ru, p.id); changed = true; }
+      if (!String(p.description_pl || '').trim()) { db.prepare('UPDATE products SET description_pl = ?, description_pl_auto = ?, description_pl_src = ? WHERE id = ?').run(pl, pl, ru, p.id); changed = true; }
+      if (changed) { db.prepare("UPDATE products SET updated_at = datetime('now') WHERE id = ?").run(p.id); filled.push(p.name); }
+    }
+    if (filled.length) audit({ id: null, name: 'Система', role: 'auto' }, 'Описания товаров', `Добавлены описания (RU и PL): ${filled.join(', ')}`);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('empty_descriptions_v1', ?)").run(new Date().toISOString());
+  });
+}
 // Однократно: без складского учёта значок «В наличии» ничего не значит — убираем его у товаров
 // Аварийный сброс 2FA (потерян телефон и резервные коды): TWOFA_RESET=e-mail в настройках сервера,
 // перезапуск, вход по паролю, настройка заново — затем переменную убрать.
