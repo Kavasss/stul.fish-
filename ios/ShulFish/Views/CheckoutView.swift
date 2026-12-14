@@ -8,6 +8,7 @@ struct CheckoutView: View {
     @Environment(ShopStore.self) private var shop
     @Environment(CartStore.self) private var cart
     @Environment(AppSettings.self) private var settings
+    @Environment(AccountStore.self) private var account
 
     @State private var delivery = "courier"
     @State private var comment = ""
@@ -86,7 +87,15 @@ struct CheckoutView: View {
         .background(Theme.background)
         .navigationTitle(L.t("co.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await shop.load(force: true) }
+        .task {
+            // Вошли в аккаунт — имя, телефон и e-mail из профиля, если поля пустые
+            if let u = account.user {
+                if settings.name.isEmpty { settings.name = u.name }
+                if settings.phone.isEmpty, let p = u.phone { settings.phone = p }
+                if settings.email.isEmpty { settings.email = u.email }
+            }
+            await shop.load(force: true)
+        }
         .onChange(of: settings.area) { _, _ in quote = nil; quoteError = nil }
         .onChange(of: settings.address) { _, _ in quote = nil; quoteError = nil }
         .onChange(of: focus) { old, _ in

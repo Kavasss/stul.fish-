@@ -11,7 +11,7 @@ enum L {
     nonisolated(unsafe) static var lang: Lang = .ru
 
     static func t(_ key: String, _ args: [String: String] = [:]) -> String {
-        var s = (lang == .pl ? pl[key] : ru[key]) ?? ru[key] ?? key
+        var s = (lang == .pl ? (pl[key] ?? plAccount[key]) : nil) ?? ru[key] ?? ruAccount[key] ?? key
         for (k, v) in args { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
         return s
     }
@@ -109,5 +109,65 @@ enum L {
         "shop.lang": "Język", "shop.site": "Strona shulfish.pl", "shop.legal": "Dokumenty",
         "err.network": "Brak połączenia ze sklepem. Sprawdź internet i spróbuj ponownie.", "err.server": "Serwer sklepu nie odpowiedział. Spróbuj później lub zadzwoń do nas.",
         "retry": "Spróbuj ponownie", "loading": "Ładujemy katalog…",
+    ]
+
+    // MARK: аккаунт и двухфакторная проверка (тексты как на сайте)
+
+    static let ruAccount: [String: String] = [
+        "tab.account": "Профиль", "acc.title": "Личный кабинет",
+        "acc.why": "Войдите тем же e-mail и паролем, что на сайте shulfish.pl: здесь будут ваши заказы, а имя и телефон подставятся при оформлении.",
+        "auth.login": "Вход", "auth.register": "Регистрация", "auth.create": "Создать аккаунт", "auth.enter": "Войти",
+        "f.password": "Пароль", "auth.pwNew": "Пароль (не короче 8 символов)", "auth.needName": "Укажите имя",
+        "auth.pwShort": "Пароль должен быть не короче 8 символов",
+        "cancel": "Отмена", "save": "Сохранить", "saved": "Сохранено",
+        "acc.orders": "Мои заказы", "acc.noOrders": "Заказов пока нет", "acc.profile": "Профиль",
+        "acc.oldPw": "Текущий пароль (для смены)", "acc.newPw": "Новый пароль", "acc.logout": "Выйти",
+        "acc.adminWeb": "Панель управления на сайте →",
+        "acc.delete": "Удалить аккаунт и мои данные", "acc.delTitle": "Удаление аккаунта",
+        "acc.delText": "Аккаунт и личные данные профиля будут удалены безвозвратно. Данные уже оформленных заказов мы обязаны хранить для бухгалтерии, но они больше не будут связаны с аккаунтом.",
+        "acc.delPw": "Пароль для подтверждения", "acc.delBtn": "Удалить навсегда",
+        "role.customer": "Покупатель", "role.admin": "Администратор", "role.manager": "Менеджер", "role.courier": "Курьер",
+        "st.new": "Новый", "st.confirmed": "Подтверждён", "st.assembling": "Собирается", "st.delivering": "В доставке", "st.done": "Выполнен", "st.cancelled": "Отменён",
+        "tf.title": "Двухфакторная проверка", "tf.on": "Включена", "tf.off": "Выключена",
+        "tf.intro": "При входе кроме пароля нужен 6-значный код из приложения-аутентификатора: «Пароли» на iPhone, Google Authenticator или Microsoft Authenticator. Даже если пароль украдут, без телефона войти не получится.",
+        "tf.requiredApp": "Для сотрудников двухфакторная проверка обязательна. Включите её, чтобы работать в панели управления.",
+        "tf.enable": "Включить", "tf.disable": "Отключить", "tf.newBackup": "Новые резервные коды", "tf.backupLeft": "Осталось резервных кодов: {n}",
+        "tf.step1": "Для включения подтвердите пароль.", "tf.next": "Далее",
+        "tf.step2App": "Нажмите «Добавить в приложение» — код SHUL.FISH появится в «Паролях» iPhone или в вашем аутентификаторе. Или отсканируйте QR-код с другого устройства, или введите ключ вручную. Потом введите 6-значный код.",
+        "tf.openApp": "Добавить в приложение", "tf.key": "Ключ для ручного ввода", "tf.code": "Код из приложения", "tf.codeOrBackup": "Код из приложения или резервный код",
+        "tf.confirm": "Подтвердить", "tf.backupTitle": "Резервные коды",
+        "tf.backupText": "Сохраните эти коды в надёжном месте. Если потеряете телефон, каждый код можно один раз ввести вместо кода из приложения. Больше мы их не покажем.",
+        "tf.copy": "Копировать", "tf.save": "Сохранить", "tf.saved": "Я сохранил коды",
+        "tf.loginTitle": "Код подтверждения", "tf.loginText": "Откройте приложение-аутентификатор и введите 6-значный код для SHUL.FISH. Если телефона с аутентификатором нет под рукой, введите резервный код.",
+        "tf.confirmText": "Введите пароль и код из приложения (или резервный код).",
+    ]
+
+    static let plAccount: [String: String] = [
+        "tab.account": "Profil", "acc.title": "Moje konto",
+        "acc.why": "Zaloguj się tym samym e-mailem i hasłem co na stronie shulfish.pl: tu zobaczysz swoje zamówienia, a imię i telefon uzupełnią się przy składaniu zamówienia.",
+        "auth.login": "Logowanie", "auth.register": "Rejestracja", "auth.create": "Załóż konto", "auth.enter": "Zaloguj się",
+        "f.password": "Hasło", "auth.pwNew": "Hasło (co najmniej 8 znaków)", "auth.needName": "Podaj imię",
+        "auth.pwShort": "Hasło musi mieć co najmniej 8 znaków",
+        "cancel": "Anuluj", "save": "Zapisz", "saved": "Zapisano",
+        "acc.orders": "Moje zamówienia", "acc.noOrders": "Nie masz jeszcze zamówień", "acc.profile": "Profil",
+        "acc.oldPw": "Obecne hasło (do zmiany)", "acc.newPw": "Nowe hasło", "acc.logout": "Wyloguj się",
+        "acc.adminWeb": "Panel zarządzania na stronie →",
+        "acc.delete": "Usuń konto i moje dane", "acc.delTitle": "Usuwanie konta",
+        "acc.delText": "Konto i dane osobowe profilu zostaną trwale usunięte. Dane złożonych już zamówień musimy przechowywać do celów księgowych, ale nie będą one już powiązane z kontem.",
+        "acc.delPw": "Hasło do potwierdzenia", "acc.delBtn": "Usuń na zawsze",
+        "role.customer": "Klient", "role.admin": "Administrator", "role.manager": "Menedżer", "role.courier": "Kurier",
+        "st.new": "Nowe", "st.confirmed": "Potwierdzone", "st.assembling": "W kompletacji", "st.delivering": "W doręczeniu", "st.done": "Zrealizowane", "st.cancelled": "Anulowane",
+        "tf.title": "Weryfikacja dwuetapowa", "tf.on": "Włączona", "tf.off": "Wyłączona",
+        "tf.intro": "Przy logowaniu oprócz hasła potrzebny jest 6-cyfrowy kod z aplikacji uwierzytelniającej: „Hasła” na iPhonie, Google Authenticator lub Microsoft Authenticator. Nawet jeśli ktoś pozna hasło, bez telefonu się nie zaloguje.",
+        "tf.requiredApp": "Dla pracowników weryfikacja dwuetapowa jest obowiązkowa. Włącz ją, aby korzystać z panelu zarządzania.",
+        "tf.enable": "Włącz", "tf.disable": "Wyłącz", "tf.newBackup": "Nowe kody zapasowe", "tf.backupLeft": "Pozostało kodów zapasowych: {n}",
+        "tf.step1": "Aby włączyć, potwierdź hasło.", "tf.next": "Dalej",
+        "tf.step2App": "Naciśnij „Dodaj do aplikacji” — kod SHUL.FISH pojawi się w „Hasłach” iPhone’a lub w Twojej aplikacji uwierzytelniającej. Możesz też zeskanować kod QR innym urządzeniem albo wpisać klucz ręcznie. Następnie wpisz 6-cyfrowy kod.",
+        "tf.openApp": "Dodaj do aplikacji", "tf.key": "Klucz do wpisania ręcznie", "tf.code": "Kod z aplikacji", "tf.codeOrBackup": "Kod z aplikacji lub kod zapasowy",
+        "tf.confirm": "Potwierdź", "tf.backupTitle": "Kody zapasowe",
+        "tf.backupText": "Zapisz te kody w bezpiecznym miejscu. Jeśli zgubisz telefon, każdy kod możesz raz wpisać zamiast kodu z aplikacji. Więcej ich nie pokażemy.",
+        "tf.copy": "Kopiuj", "tf.save": "Zapisz", "tf.saved": "Zapisałem kody",
+        "tf.loginTitle": "Kod weryfikacyjny", "tf.loginText": "Otwórz aplikację uwierzytelniającą i wpisz 6-cyfrowy kod dla SHUL.FISH. Jeśli nie masz jej pod ręką, wpisz kod zapasowy.",
+        "tf.confirmText": "Wpisz hasło i kod z aplikacji (lub kod zapasowy).",
     ]
 }

@@ -33,15 +33,27 @@ enum API {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 25
+        // Cookie сессии ведём сами: токен в Связке ключей, заголовок Cookie — в send()
         c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.httpCookieStorage = nil
         c.requestCachePolicy = .reloadRevalidatingCacheData
         return URLSession(configuration: c)
     }()
+
+    /// Токен сессии (cookie sid). nil — вход не выполнен.
+    nonisolated(unsafe) private(set) static var token: String? = Keychain.get()
+    static var hasSession: Bool { token != nil }
+    static func forgetSession() {
+        token = nil
+        Keychain.set(nil)
+    }
 
     private static func send<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { req.setValue("sid=\(token)", forHTTPHeaderField: "Cookie") }
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -53,7 +65,14 @@ enum API {
         } catch {
             throw Failure(message: L.t("err.network"))
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        // Сервер выдал новую сессию (вход, регистрация, смена пароля) или закрыл её (выход)
+        if let cookie = http?.value(forHTTPHeaderField: "Set-Cookie"),
+           let r = cookie.range(of: #"sid=([a-f0-9]*)"#, options: .regularExpression) {
+            let value = String(cookie[r].dropFirst(4))
+            if value.isEmpty { forgetSession() } else { token = value; Keychain.set(value) }
+        }
         guard (200..<300).contains(status) else {
             if let e = try? decoder.decode(ErrorBody.self, from: data) { throw Failure(message: e.error) }
             throw Failure(message: L.t("err.server"))
@@ -73,6 +92,71 @@ enum API {
     static func quote(area: String, address: String) async throws -> DeliveryQuote {
         let body = try JSONSerialization.data(withJSONObject: ["area": area, "address": address])
         return try await send("api/delivery/quote", method: "POST", body: body)
+    }
+
+    // MARK: аккаунт
+
+    private static func json(_ dict: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    static func me() async throws -> User? {
+        let r: MeResponse = try await send("api/me")
+        return r.user
+    }
+
+    static func login(email: String, password: String) async throws -> AuthResponse {
+        try await send("api/auth/login", method: "POST", body: try json(["email": email, "password": password]))
+    }
+
+    static func register(name: String, email: String, phone: String, password: String) async throws -> AuthResponse {
+        try await send("api/auth/register", method: "POST", body: try json([
+            "name": name, "email": email, "phone": phone, "password": password, "consent": true,
+        ]))
+    }
+
+    static func twofaLogin(ticket: String, code: String) async throws -> AuthResponse {
+        try await send("api/auth/2fa", method: "POST", body: try json(["ticket": ticket, "code": code]))
+    }
+
+    static func logout() async {
+        let _: OkResponse? = try? await send("api/auth/logout", method: "POST", body: try json([:]))
+        forgetSession()
+    }
+
+    static func updateProfile(name: String, phone: String, oldPassword: String, newPassword: String) async throws -> User? {
+        var body: [String: Any] = ["name": name, "phone": phone]
+        if !newPassword.isEmpty { body["old_password"] = oldPassword; body["new_password"] = newPassword }
+        let r: MeResponse = try await send("api/me", method: "PUT", body: try json(body))
+        return r.user
+    }
+
+    static func deleteAccount(password: String) async throws {
+        let _: OkResponse = try await send("api/me/delete", method: "POST", body: try json(["password": password]))
+        forgetSession()
+    }
+
+    static func myOrders() async throws -> [MyOrder] {
+        let r: MyOrdersResponse = try await send("api/orders/my")
+        return r.orders
+    }
+
+    static func twofaSetup(password: String) async throws -> TwofaSetup {
+        try await send("api/me/2fa/setup", method: "POST", body: try json(["password": password]))
+    }
+
+    static func twofaEnable(code: String) async throws -> TwofaCodesResponse {
+        try await send("api/me/2fa/enable", method: "POST", body: try json(["code": code]))
+    }
+
+    static func twofaDisable(password: String, code: String) async throws -> User? {
+        let r: MeResponse = try await send("api/me/2fa/disable", method: "POST", body: try json(["password": password, "code": code]))
+        return r.user
+    }
+
+    static func twofaNewBackup(password: String, code: String) async throws -> [String] {
+        let r: TwofaCodesResponse = try await send("api/me/2fa/backup", method: "POST", body: try json(["password": password, "code": code]))
+        return r.backupCodes
     }
 
     static func placeOrder(_ order: OrderRequest) async throws -> Order {

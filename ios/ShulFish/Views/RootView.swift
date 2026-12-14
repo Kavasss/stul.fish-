@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppTab: Hashable { case catalog, favorites, cart, shop }
+enum AppTab: Hashable { case catalog, favorites, cart, account, shop }
 
 struct RootView: View {
     @Environment(ShopStore.self) private var shop
@@ -21,6 +21,9 @@ struct RootView: View {
                 .tabItem { Label(L.t("tab.cart"), systemImage: "cart") }
                 .badge(cart.count)
                 .tag(AppTab.cart)
+            AccountView()
+                .tabItem { Label(L.t("tab.account"), systemImage: "person.crop.circle") }
+                .tag(AppTab.account)
             ShopInfoView()
                 .tabItem { Label(L.t("tab.shop"), systemImage: "storefront") }
                 .tag(AppTab.shop)

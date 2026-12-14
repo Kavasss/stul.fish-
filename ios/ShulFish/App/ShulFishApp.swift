@@ -6,6 +6,7 @@ struct ShulFishApp: App {
     @State private var cart = CartStore()
     @State private var favorites = FavoritesStore()
     @State private var settings = AppSettings()
+    @State private var account = AccountStore()
 
     init() {
         Theme.configureAppearance()
@@ -18,6 +19,7 @@ struct ShulFishApp: App {
                 .environment(cart)
                 .environment(favorites)
                 .environment(settings)
+                .environment(account)
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
         }

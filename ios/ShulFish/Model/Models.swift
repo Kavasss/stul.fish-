@@ -104,5 +104,69 @@ struct DeliveryQuote: Codable {
     let minFee: Double
 }
 
+// MARK: аккаунт
+
+/// Пользователь — publicUser в server.js
+struct User: Codable, Equatable {
+    let id: Int
+    let email: String
+    let name: String
+    let phone: String?
+    let role: String
+    let twofa: Bool?
+    let twofaRequired: Bool?
+    let twofaBackupLeft: Int?
+
+    var isStaff: Bool { role != "customer" }
+    var twofaOn: Bool { twofa ?? false }
+    /// Сотрудник ещё не включил обязательную 2FA
+    var needsTwofa: Bool { (twofaRequired ?? false) && !twofaOn }
+}
+
+struct MeResponse: Codable { let user: User? }
+struct OkResponse: Codable { let ok: Bool? }
+
+/// Ответ входа: либо сразу пользователь, либо нужен код 2FA (ticket)
+struct AuthResponse: Codable {
+    let user: User?
+    let twofaRequired: Bool?
+    let ticket: String?
+}
+
+struct TwofaSetup: Codable {
+    let secret: String
+    let uri: String
+}
+
+struct TwofaCodesResponse: Codable {
+    let user: User?
+    let backupCodes: [String]
+}
+
+/// Заказ в кабинете покупателя — GET /api/orders/my
+struct MyOrder: Codable, Identifiable {
+    struct Item: Codable, Identifiable {
+        let id: Int
+        let name: String
+        let namePl: String?
+        let unit: String
+        let qty: Double
+        func title(_ lang: Lang) -> String {
+            if lang == .pl, let pl = namePl, !pl.isEmpty { return pl }
+            return name
+        }
+    }
+    let id: Int
+    let status: String
+    let statusName: String?
+    let grandTotal: Double?
+    let total: Double
+    let createdAt: String?
+    let delivery: String
+    let items: [Item]?
+}
+
+struct MyOrdersResponse: Codable { let orders: [MyOrder] }
+
 /// Порядок разделов — как в меню сайта
 let categoryOrder = ["fresh", "smoked", "cured", "dried", "salted", "caviar", "seafood", "frozen", "sets"]
