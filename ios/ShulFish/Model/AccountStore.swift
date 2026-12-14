@@ -18,7 +18,9 @@ final class AccountStore {
         do {
             let u = try await API.me()
             if u == nil { API.forgetSession() } // сессия истекла или закрыта на другом устройстве
+            let first = user == nil && u != nil
             user = u
+            if first { await PushManager.shared.activate() }
         } catch {
             // нет сети — оставляем как было, не выходим из аккаунта
         }
@@ -29,12 +31,14 @@ final class AccountStore {
         let r = try await API.login(email: email.trimmingCharacters(in: .whitespaces), password: password)
         if r.twofaRequired == true, let ticket = r.ticket { return .needCode(ticket: ticket) }
         user = r.user
+        await PushManager.shared.activate()
         return .done
     }
 
     @MainActor
     func verify(ticket: String, code: String) async throws {
         user = try await API.twofaLogin(ticket: ticket, code: code.trimmingCharacters(in: .whitespaces)).user
+        await PushManager.shared.activate()
     }
 
     @MainActor
@@ -43,10 +47,12 @@ final class AccountStore {
             name: name.trimmingCharacters(in: .whitespaces), email: email.trimmingCharacters(in: .whitespaces),
             phone: phone.trimmingCharacters(in: .whitespaces), password: password
         ).user
+        await PushManager.shared.activate()
     }
 
     @MainActor
     func logout() async {
+        await PushManager.shared.deactivate()
         await API.logout()
         user = nil
         orders = []
@@ -65,6 +71,7 @@ final class AccountStore {
 
     @MainActor
     func deleteAccount(password: String) async throws {
+        await PushManager.shared.deactivate()
         try await API.deleteAccount(password: password)
         user = nil
         orders = []
@@ -74,6 +81,7 @@ final class AccountStore {
     func enableTwofa(code: String) async throws -> [String] {
         let r = try await API.twofaEnable(code: code.trimmingCharacters(in: .whitespaces))
         if let u = r.user { user = u }
+        await PushManager.shared.activate()
         return r.backupCodes
     }
 

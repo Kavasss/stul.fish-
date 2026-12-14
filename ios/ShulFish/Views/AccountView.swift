@@ -221,6 +221,7 @@ struct ProfileView: View {
     @State private var setupOpen = false
     @State private var confirmKind: TwofaConfirmView.Kind?
     @State private var deleteOpen = false
+    @State private var pushResult: String?
 
     var body: some View {
         ScrollView {
@@ -271,6 +272,18 @@ struct ProfileView: View {
             if user.isStaff && !user.needsTwofa {
                 Link(L.t("acc.adminWeb"), destination: API.base.appendingPathComponent("admin"))
                     .font(.footnote).foregroundStyle(Theme.gold2).padding(.top, 4)
+                Button {
+                    Task {
+                        pushResult = nil
+                        await PushManager.shared.activate()
+                        do {
+                            let r = try await API.pushTest()
+                            pushResult = r.sent > 0 ? "Уведомление отправлено — должно прийти через пару секунд" : "Apple не принял уведомление, проверьте ключ APNs на сервере"
+                        } catch { pushResult = error.localizedDescription }
+                    }
+                } label: { Label("Проверить уведомления", systemImage: "bell.badge") }
+                .font(.footnote).foregroundStyle(Theme.gold2)
+                if let pushResult { Text(pushResult).font(.caption).foregroundStyle(Theme.muted) }
             }
         }
     }

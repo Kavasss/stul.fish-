@@ -1,11 +1,12 @@
 import SwiftUI
 
-enum AppTab: Hashable { case catalog, favorites, cart, account, shop }
+enum AppTab: Hashable { case catalog, favorites, cart, work, account, shop }
 
 struct RootView: View {
     @Environment(ShopStore.self) private var shop
     @Environment(CartStore.self) private var cart
     @Environment(AppSettings.self) private var settings
+    @Environment(AccountStore.self) private var account
     @Environment(\.scenePhase) private var phase
     @State private var tab: AppTab = .catalog
 
@@ -14,9 +15,16 @@ struct RootView: View {
             CatalogView()
                 .tabItem { Label(L.t("tab.catalog"), systemImage: "fish") }
                 .tag(AppTab.catalog)
-            FavoritesView()
-                .tabItem { Label(L.t("tab.favorites"), systemImage: "heart") }
-                .tag(AppTab.favorites)
+            // У сотрудника вместо «Избранного» — «Работа» (на iPhone помещается 5 вкладок)
+            if let user = account.user, user.hasWork {
+                WorkView(user: user)
+                    .tabItem { Label(L.t("tab.work"), systemImage: "shippingbox") }
+                    .tag(AppTab.work)
+            } else {
+                FavoritesView()
+                    .tabItem { Label(L.t("tab.favorites"), systemImage: "heart") }
+                    .tag(AppTab.favorites)
+            }
             CartView(tab: $tab)
                 .tabItem { Label(L.t("tab.cart"), systemImage: "cart") }
                 .badge(cart.count)
@@ -30,7 +38,20 @@ struct RootView: View {
         }
         // смена языка перерисовывает все экраны
         .id(settings.lang)
-        .task { await shop.load() }
+        .task {
+            await account.refresh()
+            await shop.load()
+        }
+        // нажали на уведомление — открываем вкладку заказа
+        .onChange(of: PushManager.shared.openTab) { _, t in
+            if let t {
+                if t != .work || account.user?.hasWork == true { tab = t }
+                PushManager.shared.openTab = nil
+            }
+        }
+        .onChange(of: account.user?.hasWork) { _, has in
+            if has != true && tab == .work { tab = .account }
+        }
         .onChange(of: phase) { _, p in
             if p == .active { Task { await shop.load() } }
         }

@@ -116,8 +116,13 @@ struct User: Codable, Equatable {
     let twofa: Bool?
     let twofaRequired: Bool?
     let twofaBackupLeft: Int?
+    let permissions: [String]?
 
     var isStaff: Bool { role != "customer" }
+    var canManageOrders: Bool { (permissions ?? []).contains("orders.manage") }
+    var isCourier: Bool { role == "courier" }
+    /// Раздел «Работа»: сборка заказов и/или доставка
+    var hasWork: Bool { isStaff && !needsTwofa && (canManageOrders || isCourier) }
     var twofaOn: Bool { twofa ?? false }
     /// Сотрудник ещё не включил обязательную 2FA
     var needsTwofa: Bool { (twofaRequired ?? false) && !twofaOn }
@@ -167,6 +172,92 @@ struct MyOrder: Codable, Identifiable {
 }
 
 struct MyOrdersResponse: Codable { let orders: [MyOrder] }
+
+// MARK: работа сотрудников
+
+/// Заказ целиком — getOrder в server.js
+struct StaffOrder: Codable, Identifiable, Hashable {
+    struct Item: Codable, Hashable, Identifiable {
+        let id: Int
+        let name: String
+        let unit: String
+        let price: Double
+        let qty: Double
+        let pieceWeight: Double?
+    }
+    let id: Int
+    let status: String
+    let statusName: String?
+    let customerName: String
+    let phone: String
+    let email: String?
+    let address: String
+    let delivery: String
+    let comment: String?
+    let total: Double
+    let totalFinal: Double?
+    let deliveryFee: Double?
+    let grandTotal: Double
+    let distanceKm: Double?
+    let createdAt: String?
+    let paidMethod: String?
+    let paidBy: String?
+    let managerName: String?
+    let isTest: Int?
+    let items: [Item]
+}
+
+struct StaffOrdersResponse: Codable { let orders: [StaffOrder] }
+struct StaffOrderResponse: Codable { let order: StaffOrder }
+
+/// Маршрут курьера — GET /api/courier/route
+struct CourierRoute: Codable {
+    struct Item: Codable, Hashable {
+        let name: String
+        let qty: Double
+        let unit: String
+        let pieceWeight: Double?
+    }
+    struct Stop: Codable, Identifiable, Hashable {
+        let n: Int?
+        let legKm: Double?
+        let legMin: Int?
+        let id: Int
+        let status: String
+        let statusName: String?
+        let customerName: String
+        let phone: String
+        let address: String
+        let comment: String?
+        let grandTotal: Double
+        let totalFinal: Double?
+        let paidMethod: String?
+        let paidBy: String?
+        let items: [Item]
+        let lat: Double?
+        let lon: Double?
+        let maps: String?
+    }
+    struct Link: Codable, Hashable {
+        let from: Int
+        let to: Int
+        let url: String
+    }
+    struct Collected: Codable {
+        let count: Int
+        let cash: Double
+        let card: Double
+    }
+    let stops: [Stop]
+    let unlocated: [Stop]
+    let totalKm: Double?
+    let totalMin: Int?
+    let linksMobile: [Link]?
+    let collected: Collected?
+}
+
+struct PushRegisterResponse: Codable { let ok: Bool?; let configured: Bool? }
+struct PushTestResponse: Codable { let sent: Int; let devices: Int }
 
 /// Порядок разделов — как в меню сайта
 let categoryOrder = ["fresh", "smoked", "cured", "dried", "salted", "caviar", "seafood", "frozen", "sets"]

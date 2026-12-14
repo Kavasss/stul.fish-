@@ -114,7 +114,7 @@ enum L {
     // MARK: аккаунт и двухфакторная проверка (тексты как на сайте)
 
     static let ruAccount: [String: String] = [
-        "tab.account": "Профиль", "acc.title": "Личный кабинет",
+        "tab.account": "Профиль", "tab.work": "Работа", "acc.title": "Личный кабинет",
         "acc.why": "Войдите тем же e-mail и паролем, что на сайте shulfish.pl: здесь будут ваши заказы, а имя и телефон подставятся при оформлении.",
         "auth.login": "Вход", "auth.register": "Регистрация", "auth.create": "Создать аккаунт", "auth.enter": "Войти",
         "f.password": "Пароль", "auth.pwNew": "Пароль (не короче 8 символов)", "auth.needName": "Укажите имя",
@@ -143,7 +143,7 @@ enum L {
     ]
 
     static let plAccount: [String: String] = [
-        "tab.account": "Profil", "acc.title": "Moje konto",
+        "tab.account": "Profil", "tab.work": "Praca", "acc.title": "Moje konto",
         "acc.why": "Zaloguj się tym samym e-mailem i hasłem co na stronie shulfish.pl: tu zobaczysz swoje zamówienia, a imię i telefon uzupełnią się przy składaniu zamówienia.",
         "auth.login": "Logowanie", "auth.register": "Rejestracja", "auth.create": "Załóż konto", "auth.enter": "Zaloguj się",
         "f.password": "Hasło", "auth.pwNew": "Hasło (co najmniej 8 znaków)", "auth.needName": "Podaj imię",

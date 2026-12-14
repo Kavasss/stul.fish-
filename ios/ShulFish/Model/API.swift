@@ -159,6 +159,49 @@ enum API {
         return r.backupCodes
     }
 
+    // MARK: работа сотрудников
+
+    static func staffOrders() async throws -> [StaffOrder] {
+        let r: StaffOrdersResponse = try await send("api/orders")
+        return r.orders
+    }
+
+    static func setStatus(_ id: Int, _ status: String) async throws -> StaffOrder {
+        let r: StaffOrderResponse = try await send("api/orders/\(id)/status", method: "PUT", body: try json(["status": status]))
+        return r.order
+    }
+
+    /// Пустая строка — сбросить к предварительной сумме
+    static func setTotals(_ id: Int, total: String, deliveryFee: String?) async throws -> StaffOrder {
+        var body: [String: Any] = ["total": total]
+        if let deliveryFee { body["delivery_fee"] = deliveryFee }
+        let r: StaffOrderResponse = try await send("api/orders/\(id)/total", method: "PUT", body: try json(body))
+        return r.order
+    }
+
+    /// method: "cash", "card" или nil — снять отметку
+    static func setPayment(_ id: Int, _ method: String?) async throws {
+        let _: StaffOrderResponse = try await send("api/orders/\(id)/payment", method: "PUT", body: try json(["method": method ?? NSNull()]))
+    }
+
+    static func courierRoute() async throws -> CourierRoute {
+        try await send("api/courier/route")
+    }
+
+    // MARK: уведомления
+
+    static func pushRegister(token: String, env: String) async throws -> PushRegisterResponse {
+        try await send("api/push/register", method: "POST", body: try json(["token": token, "env": env]))
+    }
+
+    static func pushUnregister(token: String) async {
+        let _: OkResponse? = try? await send("api/push/unregister", method: "POST", body: try json(["token": token]))
+    }
+
+    static func pushTest() async throws -> PushTestResponse {
+        try await send("api/push/test", method: "POST", body: try json([:]))
+    }
+
     static func placeOrder(_ order: OrderRequest) async throws -> Order {
         let r: OrderResponse = try await send("api/orders", method: "POST", body: try encoder.encode(order))
         return r.order
