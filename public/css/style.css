@@ -619,3 +619,14 @@ body.no-ads ins.adsbygoogle, body.no-ads .google-auto-placed { display: none !im
 .socials a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px; border: 1px solid rgba(226,185,90,.4); color: var(--gold-2); font-weight: 600; font-size: 14px; text-decoration: none; transition: background .2s, border-color .2s; }
 .socials a:hover { background: rgba(226,185,90,.12); border-color: var(--gold-2); }
 .socials svg { width: 20px; height: 20px; fill: currentColor; }
+
+/* Двухфакторная проверка */
+.tf-box { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 12px; }
+.tf-box.tf-need { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.tf-alert { border-color: var(--gold); }
+.tf-qr { display: flex; justify-content: center; margin: 12px 0; }
+.tf-qr img { background: #fff; padding: 8px; border-radius: 10px; width: 200px; height: 200px; }
+.tf-key { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; letter-spacing: .04em; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.05); word-break: break-all; user-select: all; margin-bottom: 12px; }
+.tf-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tf-codes code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 16px; text-align: center; padding: 8px; border-radius: 8px; background: rgba(255,255,255,.05); user-select: all; }
+.code-input { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 20px; letter-spacing: .2em; text-align: center; }

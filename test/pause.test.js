@@ -11,6 +11,7 @@ delete process.env.SEED_DEMO;
 process.env.TRANSLATE_URL = 'off';
 process.env.GEOCODER_URL = 'off';
 process.env.ORDER_HOURS = 'off'; // заказы круглосуточно (время приёма проверяется в hours.test.js)
+process.env.TWOFA_STAFF = 'off'; // 2FA сотрудников проверяет twofa.test.js
 process.env.ADMIN_PASSWORD = 'admin-test-pass';
 process.env.MANAGER_PASSWORD = 'manager-test-pass';
 const { server } = require('../server.js');

@@ -186,6 +186,11 @@ async function router() {
   // В админке, корзине и кабинете рекламу не показываем (если скрипт Google уже загружен на другой странице)
   document.body.classList.toggle('no-ads', /^\/(admin|courier|cart|account|login|register)(\/|$)/.test(hash));
   $$('#nav a').forEach((a) => a.classList.toggle('active', hash === a.getAttribute('href')));
+  if (needs2fa(state.me) && /^\/(admin|courier)(\/|$)/.test(hash)) {
+    history.replaceState(null, '', '/account');
+    toast(t('tf.required'), true);
+    return viewAccount();
+  }
   for (const [re, fn] of routes) {
     const m = hash.match(re);
     if (m) {
@@ -533,19 +538,49 @@ function viewAuth(mode) {
     try {
       const fd = Object.fromEntries(new FormData(e.target));
       if (reg) fd.consent = e.target.consent.checked;
-      const { user } = await api('POST', reg ? '/api/auth/register' : '/api/auth/login', fd);
-      state.me = user; updateHeader();
-      toast(t('auth.welcome', { name: user.name }));
-      navigate(user.role === 'customer' ? '/account' : user.role === 'courier' ? '/courier' : '/admin');
+      const r = await api('POST', reg ? '/api/auth/register' : '/api/auth/login', fd);
+      if (r.twofa_required) { viewTwofaLogin(r.ticket); return; }
+      afterLogin(r.user);
     } catch (err) { toast(err.message, true); }
+  });
+}
+// Сотрудник, который ещё не включил 2FA: пускаем только в кабинет, чтобы включить
+const needs2fa = (u) => !!u && u.twofa_required && !u.twofa;
+function afterLogin(user) {
+  state.me = user; updateHeader();
+  toast(t('auth.welcome', { name: user.name }));
+  navigate(user.role === 'customer' || needs2fa(user) ? '/account' : user.role === 'courier' ? '/courier' : '/admin');
+}
+// Второй шаг входа: код из приложения-аутентификатора или резервный код
+function viewTwofaLogin(ticket) {
+  app.innerHTML = `<div class="auth-box panel glow">
+    <h2 style="margin-top:0">🔐 ${t('tf.loginTitle')}</h2>
+    <p class="muted">${t('tf.loginText')}</p>
+    <form class="form" id="tfLogin">
+      <label class="field">${t('tf.codeOrBackup')}<input class="input code-input" name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="12" autofocus></label>
+      <button class="btn primary" type="submit">${t('tf.confirm')}</button>
+      <a href="/login" class="muted" style="text-align:center">← ${t('auth.login')}</a>
+    </form>
+  </div>`;
+  const f = $('#tfLogin');
+  f.code.focus();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { afterLogin((await api('POST', '/api/auth/2fa', { ticket, code: f.code.value })).user); }
+    catch (err) {
+      toast(err.message, true);
+      if (/истекло|wygasł|expired/i.test(err.message)) navigate('/login');
+      f.code.value = ''; f.code.focus();
+    }
   });
 }
 
 async function viewAccount() {
   if (!state.me) { navigate('/login'); return; }
-  const { orders } = await api('GET', '/api/orders/my');
   const me = state.me;
+  const orders = needs2fa(me) ? [] : (await api('GET', '/api/orders/my')).orders;
   app.innerHTML = `<h1>${t('acc.title')}</h1>
+  ${needs2fa(me) ? `<div class="panel glow tf-alert" style="margin-bottom:16px">🔐 <b>${t('tf.required')}</b></div>` : ''}
   <div class="two-col">
     <div>
       <h3>${t('acc.orders')}</h3>
@@ -556,8 +591,9 @@ async function viewAccount() {
         <h3 style="margin:0">${esc(me.name)}</h3><span class="role-pill role-${me.role}">${t('role.' + me.role)}</span>
       </div>
       <p class="muted">${esc(me.email)}</p>
-      ${isStaff() ? `<p><a href="/admin" class="btn primary">${t('acc.admin')}</a></p>` : ''}
-      ${isCourier() ? '<p><a href="/courier" class="btn primary">🚚 Маршрут доставки</a></p>' : ''}
+      ${isStaff() && !needs2fa(me) ? `<p><a href="/admin" class="btn primary">${t('acc.admin')}</a></p>` : ''}
+      ${isCourier() && !needs2fa(me) ? '<p><a href="/courier" class="btn primary">🚚 Маршрут доставки</a></p>' : ''}
+      ${twofaPanel(me)}
       <form class="form" id="profile">
         <label class="field">${t('f.name')}<input class="input" name="name" value="${esc(me.name)}" autocomplete="name"></label>
         <label class="field">${t('f.phone')}<input class="input" name="phone" value="${esc(me.phone || '')}" autocomplete="tel"></label>
@@ -575,6 +611,9 @@ async function viewAccount() {
     catch (err) { toast(err.message, true); }
   });
   $('#logout').addEventListener('click', logout);
+  $('#tfEnable')?.addEventListener('click', twofaEnableFlow);
+  $('#tfDisable')?.addEventListener('click', () => twofaConfirmFlow('disable'));
+  $('#tfBackup')?.addEventListener('click', () => twofaConfirmFlow('backup'));
   $('#delAcc')?.addEventListener('click', () => openModal(`<h2>${t('acc.delTitle')}</h2>
     <p>${t('acc.delText')}</p>
     <form class="form" id="delForm"><label class="field">${t('acc.delPw')}<input class="input" name="password" type="password" required autocomplete="current-password"></label>
@@ -587,6 +626,87 @@ async function viewAccount() {
       } catch (err) { toast(err.message, true); }
     });
   }));
+}
+function twofaPanel(me) {
+  return `<div class="tf-box${needs2fa(me) ? ' tf-need' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <b>🔐 ${t('tf.title')}</b>${me.twofa ? `<span class="st ok">${t('tf.on')}</span>` : `<span class="st out">${t('tf.off')}</span>`}
+    </div>
+    <p class="muted" style="font-size:13px">${t('tf.intro')}</p>
+    ${me.twofa ? `<p style="font-size:13px">${t('tf.backupLeft', { n: me.twofa_backup_left })}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="tfBackup" type="button">${t('tf.newBackup')}</button>
+      ${me.twofa_required ? '' : `<button class="btn sm ghost" id="tfDisable" type="button">${t('tf.disable')}</button>`}</div>`
+    : `<button class="btn ${needs2fa(me) ? 'primary' : ''}" id="tfEnable" type="button" style="width:100%">${t('tf.enable')}</button>`}
+  </div>`;
+}
+const groupKey = (k) => k.replace(/(.{4})/g, '$1 ').trim();
+function twofaEnableFlow() {
+  openModal(`<h2>🔐 ${t('tf.title')}</h2><p class="muted">${t('tf.step1')}</p>
+    <form class="form" id="tfPw"><label class="field">${t('f.password')}<input class="input" name="password" type="password" required autocomplete="current-password"></label>
+    <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn ghost" data-close>${t('common.cancel')}</button><button class="btn primary">${t('tf.next')}</button></div></form>`, (root) => {
+    const f = $('#tfPw', root);
+    f.password.focus();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      let setup;
+      try { setup = await api('POST', '/api/me/2fa/setup', { password: f.password.value }); } catch (err) { toast(err.message, true); return; }
+      root.innerHTML = `<h2>🔐 ${t('tf.title')}</h2><p class="muted">${t('tf.step2')}</p>
+        <div class="tf-qr"><img src="${setup.qr}" alt="QR" width="200" height="200"></div>
+        <p style="text-align:center"><a class="btn sm" href="${esc(setup.uri)}">${t('tf.openApp')}</a></p>
+        <p class="muted" style="font-size:13px;margin-bottom:4px">${t('tf.key')}</p>
+        <div class="tf-key">${groupKey(setup.secret)}</div>
+        <form class="form" id="tfCode"><label class="field">${t('tf.code')}<input class="input code-input" name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="7" pattern="[0-9 ]{6,7}"></label>
+        <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn ghost" data-close>${t('common.cancel')}</button><button class="btn primary">${t('tf.confirm')}</button></div></form>`;
+      const c = $('#tfCode', root);
+      c.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try {
+          const r = await api('POST', '/api/me/2fa/enable', { code: c.code.value });
+          state.me = r.user; updateHeader();
+          toast(t('tf.enabled'));
+          showBackupCodes(r.backup_codes);
+        } catch (err) { toast(err.message, true); c.code.value = ''; c.code.focus(); }
+      });
+    });
+  });
+}
+function showBackupCodes(codes) {
+  const text = `SHUL.FISH — ${t('tf.backupTitle')} (${state.me.email})\n\n${codes.join('\n')}\n`;
+  openModal(`<h2>${t('tf.backupTitle')}</h2><p>${t('tf.backupText')}</p>
+    <div class="tf-codes">${codes.map((c) => `<code>${esc(c)}</code>`).join('')}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px">
+      <button class="btn sm" id="tfCopy" type="button">${t('tf.copy')}</button>
+      <button class="btn sm" id="tfDl" type="button">${t('tf.download')}</button>
+      <button class="btn primary" id="tfDone" type="button">${t('tf.saved')}</button></div>`, (root) => {
+    $('#tfCopy', root).addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); toast(t('tf.copied')); } catch { toast(text); } });
+    $('#tfDl', root).addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = 'shulfish-backup-codes.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    $('#tfDone', root).addEventListener('click', () => { closeModal(); viewAccount(); });
+  });
+}
+// Отключение 2FA и новые резервные коды: пароль + текущий код
+function twofaConfirmFlow(kind) {
+  openModal(`<h2>${kind === 'disable' ? t('tf.disable') : t('tf.newBackup')}</h2><p class="muted">${t('tf.confirmText')}</p>
+    <form class="form" id="tfConf">
+      <label class="field">${t('f.password')}<input class="input" name="password" type="password" required autocomplete="current-password"></label>
+      <label class="field">${t('tf.codeOrBackup')}<input class="input code-input" name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="12"></label>
+      <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn ghost" data-close>${t('common.cancel')}</button><button class="btn ${kind === 'disable' ? 'danger' : 'primary'}">${t('tf.confirm')}</button></div>
+    </form>`, (root) => {
+    const f = $('#tfConf', root);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', `/api/me/2fa/${kind}`, { password: f.password.value, code: f.code.value });
+        if (kind === 'disable') { state.me = r.user; closeModal(); toast(t('tf.disabled')); viewAccount(); }
+        else showBackupCodes(r.backup_codes);
+      } catch (err) { toast(err.message, true); }
+    });
+  });
 }
 async function logout() {
   await api('POST', '/api/auth/logout', {});
@@ -1100,11 +1220,12 @@ async function adminUsers(main) {
   const { users } = await api('GET', '/api/users');
   main.innerHTML = `<div class="toolbar"><h2 style="margin:0">Сотрудники и покупатели</h2><button class="btn primary" id="newUser">+ Добавить сотрудника</button></div>
     <div class="table-wrap"><table>
-      <tr><th>Имя</th><th>E-mail</th><th>Роль</th><th>Права</th><th>Статус</th><th></th></tr>
+      <tr><th>Имя</th><th>E-mail</th><th>Роль</th><th>Права</th><th>2FA</th><th>Статус</th><th></th></tr>
       ${users.map((u) => `<tr>
         <td><b>${esc(u.name)}</b>${u.id === state.me.id ? ' <span class="muted">(вы)</span>' : ''}</td><td>${esc(u.email)}</td>
         <td><span class="role-pill role-${u.role}">${roleName(u.role)}</span></td>
         <td class="muted" style="font-size:12px">${u.role === 'admin' ? 'Все' : u.role === 'manager' ? u.permissions.length + ' из ' + Object.keys(state.meta.permissions).length : '—'}</td>
+        <td>${u.twofa ? '<span class="st ok">Вкл.</span>' : u.twofa_required ? '<span class="st out">Не настроена</span>' : '<span class="muted">—</span>'}</td>
         <td>${u.active ? '<span class="st ok">Активен</span>' : '<span class="st out">Заблокирован</span>'}</td>
         <td class="num"><button class="btn sm" data-u="${u.id}">Настроить</button></td></tr>`).join('')}
     </table></div>`;
@@ -1133,11 +1254,18 @@ function userDialog(u) {
         <p class="muted" style="font-size:13px">Управление пользователями доступно только администратору.</p>
       </div>
       ${!isNew && !self ? `<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Учётная запись активна</label>` : ''}
+      ${!isNew && !self && u.twofa ? `<div class="panel" style="padding:10px 12px">🔐 Двухфакторная проверка включена. Если сотрудник потерял телефон и резервные коды:
+        <button type="button" class="btn sm danger" id="tfReset" style="margin-left:6px">Сбросить 2FA</button></div>` : ''}
       <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn ghost" data-close>Отмена</button><button class="btn primary">Сохранить</button></div>
     </form>`, (root) => {
     const f = $('#uform', root);
     const sync = () => $('#permBox', root).classList.toggle('hidden', f.role.value !== 'manager');
     f.role.addEventListener('change', sync); sync();
+    $('#tfReset', root)?.addEventListener('click', async () => {
+      if (!confirm(`Сбросить двухфакторную проверку для ${u.name}? Его сессии закроются, при следующем входе он настроит 2FA заново.`)) return;
+      try { await api('POST', `/api/users/${u.id}/2fa/reset`, {}); toast('2FA сброшена'); closeModal(); refreshAdmin(); }
+      catch (err) { toast(err.message, true); }
+    });
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const body = { name: f.name.value, role: f.role.value, permissions: $$('input[name=perm]:checked', f).map((c) => c.value) };

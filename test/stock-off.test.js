@@ -12,6 +12,7 @@ delete process.env.STOCK_TRACKING;
 process.env.TRANSLATE_URL = 'off';
 process.env.GEOCODER_URL = 'off';
 process.env.ORDER_HOURS = 'off';
+process.env.TWOFA_STAFF = 'off'; // 2FA сотрудников проверяет twofa.test.js
 process.env.ADMIN_PASSWORD = 'admin-test-pass';
 const { server, db } = require('../server.js');
 let base, cookie = '';

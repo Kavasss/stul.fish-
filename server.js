@@ -22,6 +22,9 @@ const MAX_PASSWORD = 256;
 // Складской учёт выключен: товары всегда «в наличии», заказ не меняет остаток, разделы склада скрыты.
 // Вернуть учёт — STOCK_TRACKING=1 в настройках сервера (старые остатки и движения сохранены в базе).
 const STOCK_TRACKING = process.env.STOCK_TRACKING === '1';
+// Двухфакторная проверка обязательна для сотрудников (админ, менеджер, курьер). TWOFA_STAFF=off — по желанию.
+const TWOFA_STAFF = process.env.TWOFA_STAFF !== 'off';
+const twofa = require('./twofa.js');
 const MAX_GUEST_QTY = 100;               // максимум упаковок одной позиции в заказе покупателя
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -296,6 +299,12 @@ addColumn('orders', 'lat', 'REAL');
 addColumn('orders', 'is_test', 'INTEGER NOT NULL DEFAULT 0'); // пробный заказ: без склада, отчётов и Google Таблицы // координаты адреса доставки — для маршрута развоза
 addColumn('orders', 'lon', 'REAL'); // стоимость доставки (грош); NULL — не рассчитана, уточнит менеджер
 addColumn('order_items', 'name_pl', "TEXT NOT NULL DEFAULT ''");
+// Двухфакторная проверка: секреты зашифрованы (twofa.js), резервные коды — только хэши
+addColumn('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'totp_secret', 'TEXT');
+addColumn('users', 'totp_pending', 'TEXT');
+addColumn('users', 'totp_last_step', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'totp_backup', "TEXT NOT NULL DEFAULT '[]'");
 // Поштучная продажа по цене за кг: piece_weight — примерный вес 1 шт., кг. NULL — обычный товар (цена за единицу).
 addColumn('products', 'piece_weight', 'REAL');
 // Автоперевод на польский: последний автоматический перевод и русский текст, из которого он сделан.
@@ -347,8 +356,11 @@ function num(v, { min = -Infinity, max = Infinity, name = 'значение' } =
 }
 const money = (zl, name) => Math.round(num(zl, { min: 0, max: 1e6, name }) * 100);
 
+const twofaRequired = (u) => !!u && TWOFA_STAFF && u.role !== 'customer';
+// Сотрудник без включённой 2FA: может только войти и настроить её, больше ничего
+const twofaPending = (u) => twofaRequired(u) && !u.totp_enabled;
 function userPerms(u) {
-  if (!u) return [];
+  if (!u || twofaPending(u)) return [];
   if (u.role === 'admin') return Object.keys(PERMISSIONS);
   if (u.role === 'manager') {
     try { return JSON.parse(u.permissions).filter((p) => PERMISSIONS[p] && !ADMIN_ONLY.includes(p)); }
@@ -359,7 +371,12 @@ function userPerms(u) {
 const can = (u, perm) => userPerms(u).includes(perm);
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role, permissions: userPerms(u), active: !!u.active, created_at: u.created_at };
+  let backupLeft = 0;
+  try { backupLeft = JSON.parse(u.totp_backup || '[]').length; } catch {}
+  return {
+    id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role, permissions: userPerms(u), active: !!u.active, created_at: u.created_at,
+    twofa: !!u.totp_enabled, twofa_required: twofaRequired(u), twofa_backup_left: u.totp_enabled ? backupLeft : 0,
+  };
 }
 function audit(user, action, details = '') {
   db.prepare('INSERT INTO audit_log (user_id, user_name, action, details) VALUES (?,?,?,?)')
@@ -883,6 +900,17 @@ if (process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE k
   });
 }
 // Однократно: без складского учёта значок «В наличии» ничего не значит — убираем его у товаров
+// Аварийный сброс 2FA (потерян телефон и резервные коды): TWOFA_RESET=e-mail в настройках сервера,
+// перезапуск, вход по паролю, настройка заново — затем переменную убрать.
+if (process.env.TWOFA_RESET) {
+  const email = String(process.env.TWOFA_RESET).trim().toLowerCase();
+  const r = db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_pending = NULL, totp_backup = '[]', totp_last_step = 0 WHERE email = ? AND totp_enabled = 1").run(email);
+  if (r.changes) {
+    db.prepare('DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?)').run(email);
+    audit(null, 'Двухфакторная проверка сброшена на сервере', email);
+    console.log(`2FA сброшена для ${email}. Уберите TWOFA_RESET из настроек сервера.`);
+  }
+}
 // v2: SQLite upper() не знает кириллицу, поэтому сравниваем в JS.
 if (!STOCK_TRACKING && process.env.SEED_DEMO !== '1' && !db.prepare("SELECT 1 FROM settings WHERE key = 'stock_off_badges_v2'").get()) {
   tx(() => {
@@ -1009,7 +1037,7 @@ function need(user, perm) {
 }
 
 route('GET', '/api/meta', () => ({ stock_tracking: STOCK_TRACKING, orders_paused: ordersPaused(), order_hours: ORDER_HOURS && { from: hhmm(ORDER_HOURS.from), to: hhmm(ORDER_HOURS.to), days: ORDER_HOURS.days }, orders_open_now: ordersOpenAt(), categories: CATEGORIES, units: UNITS, permissions: PERMISSIONS, admin_only: ADMIN_ONLY, movement_types: MOVEMENT_TYPES, order_statuses: ORDER_STATUSES, delivery_areas: DELIVERY_AREAS, delivery_radius_km: DELIVERY_RADIUS_KM, delivery_price_per_km: DELIVERY_PRICE_PER_KM / 100, default_manager_perms: DEFAULT_MANAGER_PERMS }));
-route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
+route('GET', '/api/me', { twofaSetup: true }, ({ user }) => ({ user: publicUser(user) }));
 
 route('POST', '/api/auth/register', ({ body, req, res }) => {
   rateLimit('register', clientIp(req), 10, 3600e3, 'Слишком много регистраций. Попробуйте позже.');
@@ -1060,17 +1088,136 @@ route('POST', '/api/auth/login', ({ body, res, req }) => {
     if (u.role !== 'customer') audit(null, 'Попытка входа в заблокированную учётную запись', `${email}, IP ${clientIp(req)}`);
     throw new HttpError(403, 'Учётная запись заблокирована');
   }
+  if (u.totp_enabled) {
+    // Пароль верный, но сессию даём только после кода из приложения
+    return { twofa_required: true, ticket: newTwofaTicket(u.id) };
+  }
   createSession(req, res, u.id);
   if (u.role !== 'customer') audit(u, 'Вход в систему');
   return { user: publicUser(u) };
 });
-route('POST', '/api/auth/logout', ({ req, res }) => {
+
+/* --- Двухфакторная проверка --- */
+const totpCipher = twofa.createCipher(DATA_DIR);
+// Билет «пароль уже проверен, ждём код»: живёт 5 минут, 5 попыток. В памяти, хранится только хэш.
+const twofaTickets = new Map();
+function newTwofaTicket(userId) {
+  const now = Date.now();
+  for (const [k, v] of twofaTickets) if (v.exp < now) twofaTickets.delete(k);
+  const ticket = crypto.randomBytes(32).toString('hex');
+  twofaTickets.set(tokenHash(ticket), { userId, exp: now + 5 * 60e3, tries: 0 });
+  return ticket;
+}
+// Код из приложения или резервный код. Возвращает 'totp' | 'backup' | null и сохраняет использование.
+function checkSecondFactor(u, code) {
+  const c = String(code || '').trim();
+  if (/^\d{3}\s?\d{3}$/.test(c)) {
+    let secret;
+    try { secret = totpCipher.decrypt(u.totp_secret); } catch { return null; }
+    const step = twofa.verifyTotp(secret, c, u.totp_last_step || 0);
+    if (step === null) return null;
+    db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, u.id);
+    return 'totp';
+  }
+  let list = [];
+  try { list = JSON.parse(u.totp_backup || '[]'); } catch {}
+  const h = twofa.backupHash(c);
+  const i = list.findIndex((x) => crypto.timingSafeEqual(Buffer.from(x), Buffer.from(h)));
+  if (i < 0 || c.replace(/[^a-z0-9]/gi, '').length !== 8) return null;
+  list.splice(i, 1);
+  db.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(JSON.stringify(list), u.id);
+  return 'backup';
+}
+// Неудачные коды считаем на аккаунт: 10 за 15 минут — пауза
+function secondFactorOrThrow(req, u, code) {
+  const failKey = `twofa-fail:${u.id}`;
+  const f = rateBuckets.get(failKey);
+  const tooMany = 'Слишком много неверных кодов. Попробуйте через 15 минут.';
+  if (f && Date.now() - f.t <= 15 * 60e3 && f.n >= 10) throw new HttpError(429, tooMany);
+  const kind = checkSecondFactor(u, code);
+  if (!kind) {
+    try { rateLimit('twofa-fail', u.id, Infinity, 15 * 60e3, tooMany); } catch {}
+    const n = rateBuckets.get(failKey).n;
+    securityEvent(req, 'twofa_failed', { email: u.email, fails: n });
+    if (u.role !== 'customer' && (n <= 3 || n === 10)) audit(null, n === 10 ? 'Вход сотрудника заблокирован: 10 неверных кодов 2FA' : 'Неверный код двухфакторной проверки', `${u.email}, IP ${clientIp(req)}`);
+    throw new HttpError(401, 'Неверный код');
+  }
+  rateBuckets.delete(failKey);
+  if (kind === 'backup') {
+    securityEvent(req, 'twofa_backup_used', { email: u.email });
+    if (u.role !== 'customer') audit(u, 'Вход по резервному коду 2FA');
+  }
+  return kind;
+}
+route('POST', '/api/auth/2fa', ({ body, req, res }) => {
+  rateLimit('twofa-ip', clientIp(req), 30, 15 * 60e3, 'Слишком много попыток. Попробуйте через 15 минут.');
+  const key = tokenHash(String(body.ticket || ''));
+  const t = twofaTickets.get(key);
+  const expired = 'Время на ввод кода истекло. Войдите заново.';
+  if (!t || t.exp < Date.now()) { twofaTickets.delete(key); throw new HttpError(401, expired); }
+  const u = db.prepare('SELECT * FROM users WHERE id = ? AND active = 1').get(t.userId);
+  if (!u || !u.totp_enabled) { twofaTickets.delete(key); throw new HttpError(401, expired); }
+  if (++t.tries > 5) { twofaTickets.delete(key); throw new HttpError(401, expired); }
+  secondFactorOrThrow(req, u, body.code);
+  twofaTickets.delete(key);
+  createSession(req, res, u.id);
+  if (u.role !== 'customer') audit(u, 'Вход в систему (с 2FA)');
+  return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
+});
+// Шаг 1: новый секрет и QR-код. Требует пароль: чужой человек у открытого ноутбука не включит свою 2FA.
+route('POST', '/api/me/2fa/setup', { twofaSetup: true }, ({ user, body }) => {
+  need(user);
+  if (!verifyPassword(String(body.password || ''), user.password_hash)) throw new HttpError(400, 'Пароль указан неверно');
+  if (user.totp_enabled) throw new HttpError(409, 'Двухфакторная проверка уже включена');
+  const secret = twofa.newSecret();
+  db.prepare('UPDATE users SET totp_pending = ? WHERE id = ?').run(totpCipher.encrypt(secret), user.id);
+  const uri = twofa.otpauthUri(secret, user.email);
+  return { secret, uri, qr: twofa.qrSvgDataUrl(uri) };
+});
+// Шаг 2: код из приложения подтверждает, что секрет сохранён. Выдаём резервные коды (показываются один раз).
+route('POST', '/api/me/2fa/enable', { twofaSetup: true }, ({ user, body, req, res }) => {
+  need(user);
+  if (user.totp_enabled) throw new HttpError(409, 'Двухфакторная проверка уже включена');
+  if (!user.totp_pending) throw new HttpError(400, 'Сначала начните настройку заново');
+  let secret;
+  try { secret = totpCipher.decrypt(user.totp_pending); } catch { throw new HttpError(400, 'Сначала начните настройку заново'); }
+  const step = twofa.verifyTotp(secret, body.code);
+  if (step === null) throw new HttpError(400, 'Неверный код. Проверьте время на телефоне и введите новый код.');
+  const codes = twofa.newBackupCodes();
+  db.prepare('UPDATE users SET totp_enabled = 1, totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ?, totp_backup = ? WHERE id = ?')
+    .run(step, JSON.stringify(codes.map(twofa.backupHash)), user.id);
+  // Выходим на остальных устройствах: там вход был без второго фактора
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  createSession(req, res, user.id);
+  if (user.role !== 'customer') audit(user, 'Включена двухфакторная проверка');
+  return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)), backup_codes: codes };
+});
+route('POST', '/api/me/2fa/disable', ({ user, body, req }) => {
+  need(user);
+  if (twofaRequired(user)) throw new HttpError(403, 'Для сотрудников двухфакторная проверка обязательна');
+  if (!user.totp_enabled) return { user: publicUser(user) };
+  if (!verifyPassword(String(body.password || ''), user.password_hash)) throw new HttpError(400, 'Пароль указан неверно');
+  secondFactorOrThrow(req, user, body.code);
+  db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_pending = NULL, totp_backup = '[]' WHERE id = ?").run(user.id);
+  return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) };
+});
+route('POST', '/api/me/2fa/backup', ({ user, body, req }) => {
+  need(user);
+  if (!user.totp_enabled) throw new HttpError(400, 'Двухфакторная проверка не включена');
+  if (!verifyPassword(String(body.password || ''), user.password_hash)) throw new HttpError(400, 'Пароль указан неверно');
+  secondFactorOrThrow(req, user, body.code);
+  const codes = twofa.newBackupCodes();
+  db.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(JSON.stringify(codes.map(twofa.backupHash)), user.id);
+  if (user.role !== 'customer') audit(user, 'Новые резервные коды 2FA');
+  return { backup_codes: codes };
+});
+route('POST', '/api/auth/logout', { twofaSetup: true }, ({ req, res }) => {
   const token = parseCookies(req).sid;
   if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(tokenHash(token));
   res.setHeader('Set-Cookie', `sid=; ${cookieAttrs(req)}; Max-Age=0`);
   return { ok: true };
 });
-route('PUT', '/api/me', ({ user, body, req, res }) => {
+route('PUT', '/api/me', { twofaSetup: true }, ({ user, body, req, res }) => {
   need(user);
   // Сначала проверяем всё, потом сохраняем — без частичных изменений при ошибке
   if (body.new_password) {
@@ -1778,6 +1925,18 @@ route('PUT', '/api/users/:id', ({ user, params, body }) => {
 
 // --- Журнал и сводка ---
 // Право на удаление данных (RODO, ст. 17). Заказы остаются для бухгалтерии, но отвязываются от аккаунта.
+// Сотрудник потерял телефон: админ сбрасывает его 2FA, при следующем входе он настроит её заново
+route('POST', '/api/users/:id/2fa/reset', ({ user, params }) => {
+  need(user, 'users.manage');
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(params.id));
+  if (!target) throw new HttpError(404, 'Пользователь не найден');
+  if (target.id === user.id) throw new HttpError(400, 'Свою двухфакторную проверку сбросить нельзя: используйте резервный код');
+  if (target.role === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Недостаточно прав');
+  db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_pending = NULL, totp_backup = '[]', totp_last_step = 0 WHERE id = ?").run(target.id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+  audit(user, 'Сброшена двухфакторная проверка', `${target.name} (${target.email})`);
+  return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(target.id)) };
+});
 route('POST', '/api/me/delete', ({ user, body, req, res }) => {
   need(user);
   if (user.role !== 'customer') throw new HttpError(400, 'Учётную запись сотрудника удаляет администратор');
@@ -1977,8 +2136,15 @@ const server = http.createServer(async (req, res) => {
     try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])); }
     catch { throw new HttpError(400, 'Некорректный адрес'); }
     const body = req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, r.maxBody || MAX_JSON_BODY);
-    const user = getUser(req);
-    const result = await r.handler({ req, res, user, params, body, query: url.searchParams });
+    const realUser = getUser(req);
+    const locked = twofaPending(realUser) && !r.twofaSetup;
+    const user = locked ? null : realUser;
+    let result;
+    try { result = await r.handler({ req, res, user, params, body, query: url.searchParams }); }
+    catch (e) {
+      if (locked && (e.status === 401 || e.status === 403)) throw new HttpError(403, 'Сначала включите двухфакторную проверку: Кабинет → Безопасность');
+      throw e;
+    }
     if (result !== undefined && !res.headersSent) send(res, 200, result);
   } catch (e) {
     const status = e.status || 500;

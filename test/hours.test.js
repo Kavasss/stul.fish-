@@ -9,6 +9,7 @@ const http = require('node:http');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'shulfish-hours-'));
 process.env.SEED_DEMO = '1';
 process.env.TRANSLATE_URL = 'off';
+process.env.TWOFA_STAFF = 'off'; // 2FA сотрудников проверяет twofa.test.js
 process.env.ADMIN_PASSWORD = 'admin-test-pass';
 process.env.MANAGER_PASSWORD = 'manager-test-pass';
 // Приём заказов — в любой день, кроме сегодняшнего (по Варшаве): сейчас приём закрыт
