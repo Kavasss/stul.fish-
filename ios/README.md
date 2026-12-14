@@ -83,11 +83,12 @@
    APNS_TOPIC=pl.shulfish.app
    ```
    `APNS_TOPIC` — Bundle Identifier приложения. Затем `systemctl restart shulfish`.
-4. В приложении войдите, разрешите уведомления и нажмите в «Профиле» **«Проверить уведомления»**.
-
-В Xcode у target уже включена возможность Push Notifications (файл `ShulFish.entitlements`).
-С бесплатным Apple ID Xcode не подпишет приложение с этой возможностью: для пробного запуска
-без подписки удалите её в **Signing & Capabilities** (крестик у Push Notifications).
+4. В приложении войдите, разрешите уведомления и нажмите в «Профиле» **«Проверить уведомления»**
+   (после шага 5).
+5. В Xcode включите уведомления в самом приложении: target **ShulFish** → **Signing & Capabilities** →
+   **+ Capability** → **Push Notifications**. Сейчас они выключены: с бесплатным Apple ID
+   (Personal Team) Xcode не подписывает приложение с этой возможностью. Код уведомлений уже
+   в приложении — без этой галочки iPhone просто не получает push, всё остальное работает.
 
 ## Иконка
 
