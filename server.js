@@ -25,6 +25,7 @@ const STOCK_TRACKING = process.env.STOCK_TRACKING === '1';
 // Двухфакторная проверка обязательна для сотрудников (админ, менеджер, курьер). TWOFA_STAFF=off — по желанию.
 const TWOFA_STAFF = process.env.TWOFA_STAFF !== 'off';
 const twofa = require('./twofa.js');
+const push = require('./push.js').createPush();
 const MAX_GUEST_QTY = 100;               // максимум упаковок одной позиции в заказе покупателя
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -180,6 +181,12 @@ CREATE TABLE IF NOT EXISTS users (
   permissions TEXT NOT NULL DEFAULT '[]',
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS push_devices (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  env TEXT NOT NULL DEFAULT 'production',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
@@ -1563,7 +1570,9 @@ route('POST', '/api/orders', async ({ user, body, req }) => {
     return oid;
   });
   sheets.schedule();
-  return { order: getOrder(orderId) };
+  const created = getOrder(orderId);
+  notifyNewOrder(created);
+  return { order: created };
 });
 /*
  * Маршрут развоза: все активные курьерские заказы по порядку от Bazaru Trocka.
@@ -1770,6 +1779,82 @@ function getOrder(id) {
   return { ...o, total: o.total / 100, total_final: o.total_final == null ? null : o.total_final / 100,
     delivery_fee: fee == null ? null : fee / 100, grand_total: ((o.total_final ?? o.total) + (fee || 0)) / 100, status_name: ORDER_STATUSES[o.status], items };
 }
+/* --- Push-уведомления на iPhone (push.js) --- */
+route('POST', '/api/push/register', ({ user, body }) => {
+  need(user);
+  const token = String(body.token || '').toLowerCase();
+  if (!/^[0-9a-f]{32,200}$/.test(token)) throw new HttpError(400, 'Некорректный токен устройства');
+  const env = body.env === 'sandbox' ? 'sandbox' : 'production';
+  db.prepare(`INSERT INTO push_devices (token, user_id, env, updated_at) VALUES (?,?,?,datetime('now'))
+              ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, env = excluded.env, updated_at = datetime('now')`).run(token, user.id, env);
+  return { ok: true, configured: push.configured };
+});
+// При выходе из аккаунта: телефон больше не получает уведомления этого пользователя
+route('POST', '/api/push/unregister', ({ user, body }) => {
+  need(user);
+  db.prepare('DELETE FROM push_devices WHERE token = ? AND user_id = ?').run(String(body.token || '').toLowerCase(), user.id);
+  return { ok: true };
+});
+route('POST', '/api/push/test', async ({ user }) => {
+  need(user);
+  if (!push.configured) throw new HttpError(409, 'Уведомления не настроены на сервере: нужен ключ APNs (см. ios/README.md)');
+  const devices = db.prepare('SELECT * FROM push_devices WHERE user_id = ?').all(user.id);
+  if (!devices.length) throw new HttpError(409, 'Это устройство ещё не зарегистрировано для уведомлений');
+  const res = await sendPush(devices, { title: 'SHUL.FISH', body: 'Проверка уведомлений: всё работает 👍', thread: 'test' });
+  return { sent: res.filter((r) => r.ok).length, devices: devices.length };
+});
+async function sendPush(devices, msg) {
+  if (!push.configured || !devices.length) return [];
+  try {
+    const res = await push.send(devices, msg);
+    for (const r of res) {
+      if (r.gone) db.prepare('DELETE FROM push_devices WHERE token = ?').run(r.device.token);
+      else if (!r.ok) console.error('APNs:', r.status || '', r.reason || r.error || '');
+    }
+    return res;
+  } catch (e) { console.error('APNs:', e.message); return []; }
+}
+function devicesOf(filter) {
+  return db.prepare('SELECT d.token, d.env, u.* FROM push_devices d JOIN users u ON u.id = d.user_id WHERE u.active = 1').all()
+    .filter(filter).map((r) => ({ token: r.token, env: r.env }));
+}
+const zlText = (v) => `${String(Math.round(v * 100) / 100).replace('.', ',')} zł`;
+// Новый заказ — администратору и менеджерам с правом «Обработка заказов» (сотрудник без 2FA прав не имеет)
+function notifyNewOrder(o) {
+  if (o.is_test) return;
+  const where = o.delivery === 'pickup' ? 'Самовывоз' : o.address;
+  sendPush(devicesOf((u) => can(u, 'orders.manage')), {
+    title: `🐟 Новый заказ №${o.id}`,
+    body: `${o.customer_name} · ${zlText(o.grand_total)} · ${where}`,
+    data: { order_id: o.id, kind: 'new_order' }, thread: 'orders',
+  });
+}
+const COURIER_LIST = ['confirmed', 'assembling', 'delivering'];
+const CUSTOMER_STATUS_TEXT = {
+  ru: { confirmed: 'подтверждён', delivering: 'передан курьеру и уже в пути', done: 'выполнен. Спасибо, что выбрали SHUL.FISH!', cancelled: 'отменён' },
+  pl: { confirmed: 'zostało potwierdzone', delivering: 'jest u kuriera i już jedzie', done: 'zostało zrealizowane. Dziękujemy za wybór SHUL.FISH!', cancelled: 'zostało anulowane' },
+};
+function notifyStatus(o, from) {
+  if (o.is_test) return;
+  // Курьерам — когда заказ впервые попадает в список доставки
+  if (o.delivery === 'courier' && COURIER_LIST.includes(o.status) && !COURIER_LIST.includes(from)) {
+    sendPush(devicesOf((u) => u.role === 'courier' && !twofaPending(u)), {
+      title: `🚚 Заказ №${o.id} к доставке`,
+      body: `${o.address} · ${zlText(o.grand_total)}`,
+      data: { order_id: o.id, kind: 'courier' }, thread: 'courier',
+    });
+  }
+  // Покупателю — о его заказе, на языке заказа
+  const lang = o.lang === 'pl' ? 'pl' : 'ru';
+  const text = CUSTOMER_STATUS_TEXT[lang][o.status];
+  if (o.user_id && text) {
+    sendPush(devicesOf((u) => u.id === o.user_id), {
+      title: 'SHUL.FISH',
+      body: lang === 'pl' ? `Zamówienie nr ${o.id} ${text}` : `Заказ №${o.id} ${text}`,
+      data: { order_id: o.id, kind: 'my_order' }, thread: `order-${o.id}`,
+    });
+  }
+}
 route('GET', '/api/orders/my', ({ user }) => {
   need(user);
   const ids = db.prepare('SELECT id FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(user.id);
@@ -1787,6 +1872,7 @@ route('PUT', '/api/orders/:id/status', ({ user, params, body }) => {
   need(user, 'orders.manage');
   const status = body.status;
   if (!ORDER_STATUSES[status]) throw new HttpError(400, 'Неизвестный статус');
+  let changed = null;
   tx(() => {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(params.id));
     if (!o) throw new HttpError(404, 'Заказ не найден');
@@ -1803,8 +1889,11 @@ route('PUT', '/api/orders/:id/status', ({ user, params, body }) => {
     db.prepare("UPDATE orders SET status = ?, manager_name = ?, sheet_ver = sheet_ver + 1, updated_at = datetime('now') WHERE id = ?").run(status, user.name, o.id);
     sheets.schedule();
     audit(user, 'Статус заказа', `№${o.id}: ${ORDER_STATUSES[o.status]} → ${ORDER_STATUSES[status]}`);
+    changed = { from: o.status };
   });
-  return { order: getOrder(params.id) };
+  const updated = getOrder(params.id);
+  if (changed) notifyStatus(updated, changed.from);
+  return { order: updated };
 });
 
 // Фактическая сумма по весу (упаковки 900–1100 г). Пустое значение — сбросить к предварительной.
@@ -2164,4 +2253,4 @@ if (require.main === module) {
     if (sheets.configured) { sheets.start(); console.log('Связь с Google Таблицей включена'); }
   });
 }
-module.exports = { server, db, sheets, ordersOpenAt, parseOrderHours, planRoute, mapsLinks, roadTrip };
+module.exports = { server, db, sheets, push, ordersOpenAt, parseOrderHours, planRoute, mapsLinks, roadTrip };
